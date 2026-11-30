@@ -70,13 +70,6 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
         ? dashboard.activeSessions.find((session) => session.sessionId === sessionId)
         : undefined;
       if (requestedSession?.alreadyMarked) return;
-      if (
-        !sessionId &&
-        dashboard.activeSessions.length > 0 &&
-        pendingAttendanceSessions.length === 0
-      ) {
-        return;
-      }
     }
 
     setScannerSessionId(sessionId ?? null);
@@ -178,16 +171,9 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
         (activeSession) => activeSession.sessionId === scannerSessionId
       );
       if (session?.alreadyMarked) setScannerOpen(false);
-    } else if (
-      scannerMode === 'qr' &&
-      dashboard.activeSessions.length > 0 &&
-      pendingAttendanceSessions.length === 0
-    ) {
-      setScannerOpen(false);
     }
   }, [
     dashboard,
-    pendingAttendanceSessions.length,
     scannerMode,
     scannerOpen,
     scannerSessionId,
@@ -546,25 +532,23 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
 
                 {/* Right Quick Attendance Action Stack (Exact Reference Card) */}
                 <div className="lg:col-span-5 space-y-2.5">
-                  {pendingAttendanceSessions.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => openScanner(undefined, 'qr')}
-                      className="w-full bg-white hover:bg-[#F5FBFF] text-[#12365A] rounded-2xl p-4 shadow-md flex items-center justify-center sm:justify-start gap-4 transition-transform active:scale-[0.99] cursor-pointer"
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-[#087CF0] text-white flex items-center justify-center shadow-sm shrink-0">
-                        <Camera className="w-6 h-6" />
-                      </div>
-                      <div className="text-left">
-                        <p className="text-[11px] font-extrabold tracking-wider text-[#087CF0]">
-                          INSTANT ATTENDANCE
-                        </p>
-                        <p className="text-lg font-extrabold text-[#12365A] leading-tight">
-                          SCAN QR CODE
-                        </p>
-                      </div>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => openScanner(undefined, 'qr')}
+                    className="w-full bg-white hover:bg-[#F5FBFF] text-[#12365A] rounded-2xl p-4 shadow-md flex items-center justify-center sm:justify-start gap-4 transition-transform active:scale-[0.99] cursor-pointer"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-[#087CF0] text-white flex items-center justify-center shadow-sm shrink-0">
+                      <Camera className="w-6 h-6" />
+                    </div>
+                    <div className="text-left">
+                      <p className="text-[11px] font-extrabold tracking-wider text-[#087CF0]">
+                        INSTANT ATTENDANCE
+                      </p>
+                      <p className="text-lg font-extrabold text-[#12365A] leading-tight">
+                        SCAN QR CODE
+                      </p>
+                    </div>
+                  </button>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
@@ -1264,18 +1248,16 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
       </main>
 
       {/* PROMINENT BOTTOM BLUE CTA BUTTON (Matching Uploaded Screenshot) */}
-      {pendingAttendanceSessions.length > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-30 p-3 bg-white/95 backdrop-blur-md border-t border-[#DCEEFF] sm:hidden no-print">
-          <button
-            type="button"
-            onClick={() => openScanner(undefined, 'qr')}
-            className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(8,124,240,0.35)]"
-          >
-            <Camera className="w-5 h-5" />
-            <span>SCAN ATTENDANCE QR</span>
-          </button>
-        </div>
-      )}
+      <div className="fixed bottom-0 left-0 right-0 z-30 p-3 bg-white/95 backdrop-blur-md border-t border-[#DCEEFF] sm:hidden no-print">
+        <button
+          type="button"
+          onClick={() => openScanner(undefined, 'qr')}
+          className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(8,124,240,0.35)]"
+        >
+          <Camera className="w-5 h-5" />
+          <span>SCAN ATTENDANCE QR</span>
+        </button>
+      </div>
 
       {/* Live QR/OTP + GPS attendance modal */}
       <AttendanceScannerModal
