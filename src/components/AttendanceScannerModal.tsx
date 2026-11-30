@@ -27,7 +27,7 @@ interface AttendanceScannerModalProps {
   faceConsentGiven: boolean;
   gpsRadiusDefault: number;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (sessionId?: number) => void;
   onRequestEnroll: () => void;
 }
 
@@ -241,7 +241,7 @@ export function AttendanceScannerModal({
       );
       setSubmitSuccess(response.message);
       stopCamera();
-      onSuccess();
+      onSuccess(qrPayload?.sessionId ?? (selectedSessionId || undefined));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Attendance verification failed.';
       setSubmitError(message);

@@ -61,8 +61,24 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
   const [scannerMode, setScannerMode] = useState<'qr' | 'session'>('qr');
   const [syncingAttendance, setSyncingAttendance] = useState(false);
   const promptedSessionsRef = useRef(new Set<number>());
+  const pendingAttendanceSessions =
+    dashboard?.activeSessions.filter((session) => !session.alreadyMarked) ?? [];
 
   const openScanner = (sessionId?: number | null, mode: 'qr' | 'session' = 'qr') => {
+    if (dashboard) {
+      const requestedSession = sessionId
+        ? dashboard.activeSessions.find((session) => session.sessionId === sessionId)
+        : undefined;
+      if (requestedSession?.alreadyMarked) return;
+      if (
+        !sessionId &&
+        dashboard.activeSessions.length > 0 &&
+        pendingAttendanceSessions.length === 0
+      ) {
+        return;
+      }
+    }
+
     setScannerSessionId(sessionId ?? null);
     setScannerMode(mode);
     setScannerOpen(true);
@@ -153,6 +169,29 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
       openScanner(pendingSession.sessionId, 'session');
     }
   }, [dashboard]);
+
+  useEffect(() => {
+    if (!scannerOpen || !dashboard) return;
+
+    if (scannerMode === 'session' && scannerSessionId) {
+      const session = dashboard.activeSessions.find(
+        (activeSession) => activeSession.sessionId === scannerSessionId
+      );
+      if (session?.alreadyMarked) setScannerOpen(false);
+    } else if (
+      scannerMode === 'qr' &&
+      dashboard.activeSessions.length > 0 &&
+      pendingAttendanceSessions.length === 0
+    ) {
+      setScannerOpen(false);
+    }
+  }, [
+    dashboard,
+    pendingAttendanceSessions.length,
+    scannerMode,
+    scannerOpen,
+    scannerSessionId,
+  ]);
 
   const stopEnrollCamera = () => {
     if (enrollStreamRef.current) {
@@ -407,7 +446,7 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
         ) : dashboard ? (
           <>
             {/* Live Active Attendance Banner (appears in real time when Faculty starts a class) */}
-            {dashboard.activeSessions.length > 0 && (
+            {pendingAttendanceSessions.length > 0 && (
               <div className="bg-white rounded-2xl p-4 border-2 border-[#19C9F4] shadow-[0_8px_24px_rgba(25,201,244,0.16)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-xl bg-[#EAF7FF] text-[#087CF0] flex items-center justify-center shrink-0">
@@ -418,19 +457,19 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                       LIVE ATTENDANCE SESSION ACTIVE
                     </p>
                     <p className="text-sm font-bold text-[#12365A]">
-                      {dashboard.activeSessions[0].subjectCode} — {dashboard.activeSessions[0].subjectName}
+                      {pendingAttendanceSessions[0].subjectCode} — {pendingAttendanceSessions[0].subjectName}
                     </p>
                     <p className="text-xs text-[#71859B]">
-                      {dashboard.activeSessions[0].facultyName} · {dashboard.activeSessions[0].classroomName} ({dashboard.activeSessions[0].radiusMeters}m GPS range)
+                      {pendingAttendanceSessions[0].facultyName} · {pendingAttendanceSessions[0].classroomName} ({pendingAttendanceSessions[0].radiusMeters}m GPS range)
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => openScanner(dashboard.activeSessions[0].sessionId, 'session')}
+                  onClick={() => openScanner(pendingAttendanceSessions[0].sessionId, 'session')}
                   className="px-4 py-2.5 rounded-xl bg-[#087CF0] hover:bg-[#0066D9] text-white text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {dashboard.activeSessions[0].alreadyMarked ? 'Already Marked' : 'Mark Attendance Now'}
+                  Mark Attendance Now
                 </button>
               </div>
             )}
@@ -507,23 +546,25 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
 
                 {/* Right Quick Attendance Action Stack (Exact Reference Card) */}
                 <div className="lg:col-span-5 space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => openScanner(undefined, 'qr')}
-                    className="w-full bg-white hover:bg-[#F5FBFF] text-[#12365A] rounded-2xl p-4 shadow-md flex items-center justify-center sm:justify-start gap-4 transition-transform active:scale-[0.99] cursor-pointer"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-[#087CF0] text-white flex items-center justify-center shadow-sm shrink-0">
-                      <Camera className="w-6 h-6" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-[11px] font-extrabold tracking-wider text-[#087CF0]">
-                        INSTANT ATTENDANCE
-                      </p>
-                      <p className="text-lg font-extrabold text-[#12365A] leading-tight">
-                        SCAN QR CODE
-                      </p>
-                    </div>
-                  </button>
+                  {pendingAttendanceSessions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openScanner(undefined, 'qr')}
+                      className="w-full bg-white hover:bg-[#F5FBFF] text-[#12365A] rounded-2xl p-4 shadow-md flex items-center justify-center sm:justify-start gap-4 transition-transform active:scale-[0.99] cursor-pointer"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-[#087CF0] text-white flex items-center justify-center shadow-sm shrink-0">
+                        <Camera className="w-6 h-6" />
+                      </div>
+                      <div className="text-left">
+                        <p className="text-[11px] font-extrabold tracking-wider text-[#087CF0]">
+                          INSTANT ATTENDANCE
+                        </p>
+                        <p className="text-lg font-extrabold text-[#12365A] leading-tight">
+                          SCAN QR CODE
+                        </p>
+                      </div>
+                    </button>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
@@ -1223,16 +1264,18 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
       </main>
 
       {/* PROMINENT BOTTOM BLUE CTA BUTTON (Matching Uploaded Screenshot) */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 p-3 bg-white/95 backdrop-blur-md border-t border-[#DCEEFF] sm:hidden no-print">
-        <button
-          type="button"
-          onClick={() => openScanner(undefined, 'qr')}
-          className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(8,124,240,0.35)]"
-        >
-          <Camera className="w-5 h-5" />
-          <span>SCAN ATTENDANCE QR</span>
-        </button>
-      </div>
+      {pendingAttendanceSessions.length > 0 && (
+        <div className="fixed bottom-0 left-0 right-0 z-30 p-3 bg-white/95 backdrop-blur-md border-t border-[#DCEEFF] sm:hidden no-print">
+          <button
+            type="button"
+            onClick={() => openScanner(undefined, 'qr')}
+            className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_6px_18px_rgba(8,124,240,0.35)]"
+          >
+            <Camera className="w-5 h-5" />
+            <span>SCAN ATTENDANCE QR</span>
+          </button>
+        </div>
+      )}
 
       {/* Live QR/OTP + GPS attendance modal */}
       <AttendanceScannerModal
@@ -1244,7 +1287,24 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
         faceConsentGiven={dashboard?.profile.faceConsentGiven ?? user.faceConsentGiven ?? false}
         gpsRadiusDefault={gpsRadius}
         onClose={() => setScannerOpen(false)}
-        onSuccess={loadData}
+        onSuccess={(markedSessionId) => {
+          setScannerOpen(false);
+          if (markedSessionId) {
+            setDashboard((current) =>
+              current
+                ? {
+                    ...current,
+                    activeSessions: current.activeSessions.map((session) =>
+                      session.sessionId === markedSessionId
+                        ? { ...session, alreadyMarked: true }
+                        : session
+                    ),
+                  }
+                : current
+            );
+          }
+          void loadData();
+        }}
         onRequestEnroll={() => setTab('profile')}
       />
 
