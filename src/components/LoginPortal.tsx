@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   Eye,
   EyeOff,
@@ -31,6 +32,32 @@ const ROLE_CONFIG: Record<
   },
 };
 
+const ROLE_ORDER: UserRole[] = ['student', 'faculty', 'admin'];
+const ROLE_FLIP_TRANSITION = {
+  duration: 0.35,
+  ease: [0.4, 0, 0.2, 1] as const,
+};
+const LOGIN_FORM_VARIANTS = {
+  enter: (direction: number) => ({
+    opacity: 0,
+    rotateY: direction * -90,
+    scale: 0.96,
+    transition: ROLE_FLIP_TRANSITION,
+  }),
+  center: {
+    opacity: 1,
+    scale: 1,
+    rotateY: 0,
+    transition: ROLE_FLIP_TRANSITION,
+  },
+  exit: (direction: number) => ({
+    opacity: 0,
+    rotateY: direction * 90,
+    scale: 0.96,
+    transition: ROLE_FLIP_TRANSITION,
+  }),
+};
+
 export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) {
   const [role, setRole] = useState<UserRole>('student');
   const [identifier, setIdentifier] = useState('');
@@ -38,9 +65,10 @@ export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [flipKey, setFlipKey] = useState(0);
+  const [flipDirection, setFlipDirection] = useState(1);
 
   const cfg = ROLE_CONFIG[role];
+  const roleIndex = ROLE_ORDER.indexOf(role);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -70,8 +98,8 @@ export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) 
 
   const handleRoleSelect = (nextRole: UserRole) => {
     if (nextRole === role) return;
+    setFlipDirection(ROLE_ORDER.indexOf(nextRole) > roleIndex ? 1 : -1);
     setRole(nextRole);
-    setFlipKey((key) => key + 1);
     setError(null);
     void onRoleSelect(nextRole).catch(() => {
       setError('Portal files could not be preloaded. They will be retried after sign-in.');
@@ -107,8 +135,7 @@ export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) 
 
       <main className="flex-1 bg-[#EAF7FF] flex items-center justify-center px-4 py-8">
         <section
-          key={flipKey}
-          className="login-card-flip-right w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 border border-[#DCEEFF] shadow-[0_12px_32px_rgba(18,54,90,0.1)]"
+          className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 border border-[#DCEEFF] shadow-[0_12px_32px_rgba(18,54,90,0.1)]"
         >
           <h2 className="text-center text-2xl font-extrabold text-[#12365A] mb-6">Login</h2>
 
@@ -117,34 +144,44 @@ export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) 
             aria-label="Select portal role"
             className="grid grid-cols-3 gap-1.5 p-1.5 bg-[#EAF7FF] rounded-2xl border border-[#DCEEFF] mb-6"
           >
-            {(
-              [
-                { id: 'student', label: 'Student' },
-                { id: 'faculty', label: 'Faculty' },
-                { id: 'admin', label: 'Admin' },
-              ] as const
-            ).map((item) => {
-              const active = role === item.id;
+            {ROLE_ORDER.map((item) => {
+              const active = role === item;
+              const label = item === 'admin'
+                ? 'Admin'
+                : item.charAt(0).toUpperCase() + item.slice(1);
               return (
                 <button
-                  key={item.id}
+                  key={item}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => handleRoleSelect(item.id)}
+                  onClick={() => handleRoleSelect(item)}
                   className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                     active
                       ? 'bg-[#087CF0] text-white shadow-sm'
                       : 'text-[#12365A] hover:bg-white/70'
                   }`}
                 >
-                  {item.label}
+                  {label}
                 </button>
               );
             })}
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid min-h-[14rem] [perspective:1200px] [transform-style:preserve-3d]">
+            <MotionConfig reducedMotion="user">
+              <AnimatePresence initial={false} custom={flipDirection} mode="wait">
+                <motion.form
+                  key={role}
+                  custom={flipDirection}
+                  variants={LOGIN_FORM_VARIANTS}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  style={{ backfaceVisibility: 'hidden', transformStyle: 'preserve-3d' }}
+                  onSubmit={handleSubmit}
+                  className="col-start-1 row-start-1 space-y-4"
+                >
             <div>
               <label
                 htmlFor="login-identifier"
@@ -222,7 +259,10 @@ export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) 
                 'Login'
               )}
             </button>
-          </form>
+                </motion.form>
+              </AnimatePresence>
+            </MotionConfig>
+          </div>
         </section>
       </main>
     </div>
