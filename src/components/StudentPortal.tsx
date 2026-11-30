@@ -126,7 +126,7 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
   }, [loadData]);
 
   // Open the location/PIN popup as soon as faculty starts a live class.
-  useRealtimePolling(true, (event) => {
+  useRealtimePolling(!loading, (event) => {
     if (event.type === 'session:started') {
       const sessionId = Number(event.payload.sessionId);
       if (Number.isInteger(sessionId) && sessionId > 0) {

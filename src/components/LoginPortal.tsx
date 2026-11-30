@@ -21,6 +21,7 @@ import type { AuthUser, UserRole } from '../shared/types';
 
 interface LoginPortalProps {
   onLoginSuccess: (user: AuthUser) => void;
+  onRoleSelect: (role: UserRole) => Promise<void>;
 }
 
 const ROLE_CONFIG: Record<
@@ -48,7 +49,7 @@ const ROLE_CONFIG: Record<
   },
 };
 
-export function LoginPortal({ onLoginSuccess }: LoginPortalProps) {
+export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) {
   const [role, setRole] = useState<UserRole>('student');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -130,6 +131,14 @@ export function LoginPortal({ onLoginSuccess }: LoginPortalProps) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleRoleSelect = (nextRole: UserRole) => {
+    setRole(nextRole);
+    setError(null);
+    void onRoleSelect(nextRole).catch(() => {
+      setError('Portal files could not be preloaded. They will be retried after sign-in.');
+    });
   };
 
   return (
@@ -232,10 +241,7 @@ export function LoginPortal({ onLoginSuccess }: LoginPortalProps) {
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => {
-                    setRole(item.id);
-                    setError(null);
-                  }}
+                  onClick={() => handleRoleSelect(item.id)}
                   className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
                     active
                       ? 'bg-[#087CF0] text-white shadow-sm'

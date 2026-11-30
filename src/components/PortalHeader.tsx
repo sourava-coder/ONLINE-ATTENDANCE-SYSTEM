@@ -28,6 +28,17 @@ export function PortalHeader({
   onLogout,
 }: PortalHeaderProps) {
   const [notifOpen, setNotifOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = async () => {
+    if (!onRefresh || refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const roleLabel =
     user.role === 'admin' ? 'Admin' : user.role === 'faculty' ? 'Faculty' : 'Student';
@@ -148,11 +159,13 @@ export function PortalHeader({
           {onRefresh && (
             <button
               type="button"
-              onClick={onRefresh}
-              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 flex items-center justify-center transition-colors"
-              aria-label="Refresh data"
+              onClick={handleRefresh}
+              disabled={refreshing}
+              className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 flex items-center justify-center transition-colors disabled:cursor-wait disabled:opacity-70"
+              aria-label={refreshing ? 'Refreshing data' : 'Refresh data'}
+              aria-busy={refreshing}
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
           )}
 

@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 
-let memoryToken: string | null = null;
+const AUTH_TOKEN_STORAGE_KEY = 'bec-attendance-auth-token';
+
+let memoryToken: string | null =
+  typeof window === 'undefined' ? null : window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
 
 export function setAuthToken(token: string | null): void {
   memoryToken = token;
+  if (typeof window !== 'undefined') {
+    if (token) {
+      window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+    }
+  }
 }
 
 export function getAuthToken(): string | null {

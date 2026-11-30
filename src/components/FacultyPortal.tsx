@@ -93,23 +93,27 @@ export function FacultyPortal({ user, onLogout }: FacultyPortalProps) {
       ]);
       setData(dash);
       setNotifications(notifRes.notifications);
-      if (dash.assignments.length > 0 && selectedAssignmentId === 0) {
-        setSelectedAssignmentId(dash.assignments[0].assignmentId);
-        setSelectedClassroomId(dash.assignments[0].classroomId);
+      if (dash.assignments.length > 0) {
+        setSelectedAssignmentId((current) =>
+          current === 0 ? dash.assignments[0].assignmentId : current,
+        );
+        setSelectedClassroomId((current) =>
+          current === 0 ? dash.assignments[0].classroomId : current,
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load faculty dashboard.');
     } finally {
       setLoading(false);
     }
-  }, [selectedAssignmentId]);
+  }, []);
 
   useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
 
   // Poll the serverless API for check-ins and QR/OTP changes.
-  useRealtimePolling(true, (event) => {
+  useRealtimePolling(!loading, (event) => {
     if (event.type === 'session:token_rotated' && data?.liveSession) {
       const p = event.payload as {
         sessionId: number;

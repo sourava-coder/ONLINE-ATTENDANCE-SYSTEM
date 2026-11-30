@@ -448,6 +448,21 @@ export function initializeSchema(): void {
     CREATE INDEX IF NOT EXISTS idx_records_student ON attendance_records(student_id);
     CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON notifications(recipient_profile_id, is_read);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at);
+    CREATE INDEX IF NOT EXISTS idx_profiles_email_lower ON profiles(lower(email));
+    CREATE INDEX IF NOT EXISTS idx_students_student_code_lower ON students(lower(student_code));
+    CREATE INDEX IF NOT EXISTS idx_students_roll_number_lower ON students(lower(roll_number));
+    CREATE INDEX IF NOT EXISTS idx_students_reg_number_lower ON students(lower(reg_number));
+    CREATE INDEX IF NOT EXISTS idx_faculty_code_lower ON faculty(lower(faculty_code));
+    CREATE INDEX IF NOT EXISTS idx_enrollments_subject_section_session_student
+      ON student_enrollments(subject_id, section_id, academic_session_id, student_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_subject_section_session_status
+      ON attendance_sessions(subject_id, section_id, academic_session_id, status);
+    CREATE INDEX IF NOT EXISTS idx_sessions_faculty_status_id
+      ON attendance_sessions(faculty_id, status, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_records_student_session_status
+      ON attendance_records(student_id, session_id, status);
+    CREATE INDEX IF NOT EXISTS idx_records_session_status
+      ON attendance_records(session_id, status);
   `);
 
   // Safe idempotent migration for pre-existing local SQLite databases

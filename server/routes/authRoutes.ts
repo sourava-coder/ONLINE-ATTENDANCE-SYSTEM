@@ -42,32 +42,30 @@ authRouter.post('/login', async (req, res) => {
     | { id: number; email: string; role: UserRole; password_hash: string; is_active: number }
     | undefined;
 
-  // Allow login via Student Code, Roll Number, or BPUT/University Permanent Registration Number
   if (!profileRow) {
     profileRow = await db
       .prepare(
-        `SELECT p.id, p.email, p.role, p.password_hash, p.is_active
-         FROM profiles p
-         JOIN students s ON s.profile_id = p.id
-         WHERE lower(s.student_code) = lower(?)
-            OR lower(s.roll_number) = lower(?)
-            OR (s.reg_number IS NOT NULL AND lower(s.reg_number) = lower(?))`
+        `SELECT id, email, role, password_hash, is_active
+         FROM (
+           SELECT p.id, p.email, p.role, p.password_hash, p.is_active, 0 AS lookup_priority
+           FROM profiles p
+           JOIN students s ON s.profile_id = p.id
+           WHERE lower(s.student_code) = lower(?)
+              OR lower(s.roll_number) = lower(?)
+              OR (s.reg_number IS NOT NULL AND lower(s.reg_number) = lower(?))
+           UNION ALL
+           SELECT p.id, p.email, p.role, p.password_hash, p.is_active, 1 AS lookup_priority
+           FROM profiles p
+           JOIN faculty f ON f.profile_id = p.id
+           WHERE lower(f.faculty_code) = lower(?)
+         ) AS matching_profiles
+         ORDER BY lookup_priority
+         LIMIT 1`
       )
-      .get(trimmed, trimmed, trimmed) as typeof profileRow;
+      .get(trimmed, trimmed, trimmed, trimmed) as typeof profileRow;
   }
 
-  if (!profileRow) {
-    profileRow = await db
-      .prepare(
-        `SELECT p.id, p.email, p.role, p.password_hash, p.is_active
-         FROM profiles p
-         JOIN faculty f ON f.profile_id = p.id
-         WHERE lower(f.faculty_code) = lower(?)`
-      )
-      .get(trimmed) as typeof profileRow;
-  }
-
-  if (!profileRow || !verifyPassword(password, profileRow.password_hash)) {
+  if (!profileRow || !(await verifyPassword(password, profileRow.password_hash))) {
     res.status(401).json({ error: 'Invalid credentials. Contact Admin if you need account access.' });
     return;
   }
@@ -225,7 +223,7 @@ authRouter.post('/change-password', requireAuth, async (req: AuthRequest, res) =
     .prepare('SELECT password_hash FROM profiles WHERE id = ?')
     .get(user.id) as { password_hash: string } | undefined;
 
-  if (!row || !verifyPassword(currentPassword, row.password_hash)) {
+  if (!row || !(await verifyPassword(currentPassword, row.password_hash))) {
     res.status(400).json({ error: 'Current password is incorrect' });
     return;
   }

@@ -362,7 +362,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
       });
       notify('ok', 'Record updated.');
       setEditingRecord(null);
-      await loadAll();
+      void loadAll();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Failed to update record.');
     }
@@ -625,7 +625,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
         body: JSON.stringify({ isActive: !faculty.isActive }),
       });
       notify('ok', `Faculty ${faculty.fullName} ${faculty.isActive ? 'deactivated' : 'reactivated'}.`);
-      await loadAll();
+      void loadAll();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Failed to update faculty status.');
     }
@@ -678,7 +678,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
       }));
       setAcademicSessionForm({ name: '', startDate: '', endDate: '', isCurrent: false });
       notify('ok', 'Academic session created.');
-      await loadAll();
+      void loadAll();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Failed to create academic session');
     }
@@ -697,7 +697,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
       });
       setSemesterForm((previous) => ({ ...previous, number: '', name: '' }));
       notify('ok', 'Semester created.');
-      await loadAll();
+      void loadAll();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Failed to create semester');
     }
@@ -716,7 +716,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
       });
       setSectionForm((previous) => ({ ...previous, name: '' }));
       notify('ok', 'Section created.');
-      await loadAll();
+      void loadAll();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Failed to create section');
     }

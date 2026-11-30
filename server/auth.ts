@@ -28,12 +28,17 @@ export function hashPassword(password: string): string {
   return `${salt}:${derived}`;
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
   const [salt, expectedHex] = parts;
-  const derivedHex = crypto.scryptSync(password, salt, 64).toString('hex');
-  const a = Buffer.from(derivedHex, 'hex');
+  const derived = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(password, salt, 64, (error, key) => {
+      if (error) reject(error);
+      else resolve(key);
+    });
+  });
+  const a = derived;
   const b = Buffer.from(expectedHex, 'hex');
   if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
