@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import {
+  ArrowRight,
   AlertTriangle,
+  Camera,
   CheckCircle2,
   Hash,
+  LoaderCircle,
   MapPin,
   QrCode,
+  RefreshCw,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
+  captureVideoFrame,
   extractFaceDescriptorFromVideo,
   loadFaceRecognitionModels,
 } from '../lib/faceCapture';
@@ -31,6 +36,12 @@ interface AttendanceScannerModalProps {
 type AttendanceOption = 'gps' | 'otp';
 type CameraMode = 'off' | 'qr' | 'face';
 type CameraFacingMode = 'user' | 'environment';
+type QrScanPayload = { sessionId: number; token: string };
+type AttendanceSubmit = (
+  verificationOption: 'qr' | AttendanceOption,
+  descriptor?: number[],
+  qrPayload?: QrScanPayload
+) => Promise<void>;
 
 export function AttendanceScannerModal({
   open,
@@ -48,11 +59,12 @@ export function AttendanceScannerModal({
     initialSessionId || activeSessions[0]?.sessionId || 0
   );
   const [option, setOption] = useState<AttendanceOption>('gps');
-  const [qrStage, setQrStage] = useState<'scan' | 'face'>('scan');
-  const [qrToken, setQrToken] = useState('');
-  const [faceStatus, setFaceStatus] = useState('Look at the front camera and blink once.');
+  const [qrStage, setQrStage] = useState<'selfie' | 'scan'>('selfie');
+  const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
+  const [selfieDescriptor, setSelfieDescriptor] = useState<number[] | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>('off');
   const [cameraFacingMode, setCameraFacingMode] = useState<CameraFacingMode>('environment');
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'ready' | 'error'>('idle');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -63,8 +75,8 @@ export function AttendanceScannerModal({
   const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const blinkClosedRef = useRef(false);
   const submissionLockRef = useRef(false);
+  const submitAttendanceRef = useRef<AttendanceSubmit | null>(null);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -86,6 +98,7 @@ export function AttendanceScannerModal({
         return;
       }
 
+      setCameraStarting(true);
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: facingMode }, width: { ideal: 640 }, height: { ideal: 480 } },
@@ -93,7 +106,6 @@ export function AttendanceScannerModal({
         });
         streamRef.current = stream;
         if (nextMode === 'face') {
-          setFaceStatus('Loading the on-device face model…');
           await loadFaceRecognitionModels();
         }
         setCameraFacingMode(facingMode);
@@ -106,6 +118,8 @@ export function AttendanceScannerModal({
             ? 'Camera access requires HTTPS. Open this site using its secure HTTPS address on your phone.'
             : `Camera permission or face model error: ${message}. Allow camera access in browser site settings and retry.`
         );
+      } finally {
+        setCameraStarting(false);
       }
     },
     [stopCamera]
@@ -119,8 +133,9 @@ export function AttendanceScannerModal({
 
     setSelectedSessionId(initialSessionId || activeSessions[0]?.sessionId || 0);
     setOption('gps');
-    setQrStage('scan');
-    setQrToken('');
+    setQrStage('selfie');
+    setSelfiePreview(null);
+    setSelfieDescriptor(null);
     setOtpCode('');
     setCoords(null);
     setGpsStatus('idle');
@@ -128,16 +143,14 @@ export function AttendanceScannerModal({
     setCameraError(null);
     setSubmitError(null);
     setSubmitSuccess(null);
-    blinkClosedRef.current = false;
-
-    if (mode === 'qr') {
-      void startCamera('qr', 'environment');
+    if (mode === 'qr' && faceEnrolled && faceConsentGiven) {
+      void startCamera('face', 'user');
     } else {
       stopCamera();
     }
 
     return stopCamera;
-  }, [open, mode, initialSessionId, startCamera, stopCamera]);
+  }, [open, mode, initialSessionId, faceEnrolled, faceConsentGiven, startCamera, stopCamera]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -154,8 +167,99 @@ export function AttendanceScannerModal({
     if (nextSession) setSelectedSessionId(nextSession.sessionId);
   }, [activeSessions, mode, open, selectedSessionId]);
 
+  const selectedSession = activeSessions.find((session) => session.sessionId === selectedSessionId);
+  const activeRadius = selectedSession?.radiusMeters ?? gpsRadiusDefault;
+
+  const captureLiveSelfie = async () => {
+    const video = videoRef.current;
+    if (!video) {
+      setCameraError('Start the front camera before capturing your selfie.');
+      return;
+    }
+
+    setCameraError(null);
+    setSubmitError(null);
+    try {
+      const capture = await extractFaceDescriptorFromVideo(video);
+      const preview = captureVideoFrame(video);
+      if (!capture || !preview) {
+        setCameraError('Keep exactly one face centered in the camera, then capture again.');
+        return;
+      }
+
+      setSelfieDescriptor(capture.descriptor);
+      setSelfiePreview(preview);
+      setCameraError(null);
+      stopCamera();
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'Unable to capture your selfie.');
+    }
+  };
+
+  const retakeLiveSelfie = () => {
+    setQrStage('selfie');
+    setSelfieDescriptor(null);
+    setSelfiePreview(null);
+    setCameraError(null);
+    void startCamera('face', 'user');
+  };
+
+  const proceedToQrScan = () => {
+    if (!selfieDescriptor) {
+      setCameraError('Capture your live selfie before scanning the classroom QR.');
+      return;
+    }
+    setQrStage('scan');
+    setCameraError(null);
+    setSubmitError(null);
+    void startCamera('qr', 'environment');
+  };
+
+  const submitAttendance = async (
+    verificationOption: 'qr' | AttendanceOption,
+    descriptor?: number[],
+    qrPayload?: QrScanPayload
+  ) => {
+    if (submissionLockRef.current) return;
+    submissionLockRef.current = true;
+    setSubmitting(true);
+    setSubmitError(null);
+    setSubmitSuccess(null);
+
+    try {
+      const response = await apiFetch<{ status: string; message: string }>(
+        '/api/student/attendance/submit',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            verificationOption,
+            sessionId: qrPayload?.sessionId ?? (selectedSessionId || undefined),
+            qrToken: verificationOption === 'qr' ? qrPayload?.token : undefined,
+            faceDescriptor: verificationOption === 'qr' ? descriptor : undefined,
+            otpCode: verificationOption === 'otp' ? otpCode.trim() : undefined,
+            latitude: verificationOption === 'gps' ? coords?.lat ?? null : null,
+            longitude: verificationOption === 'gps' ? coords?.lng ?? null : null,
+          }),
+        }
+      );
+      setSubmitSuccess(response.message);
+      stopCamera();
+      onSuccess();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Attendance verification failed.';
+      setSubmitError(message);
+    } finally {
+      submissionLockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
   useEffect(() => {
-    if (cameraMode !== 'qr') return;
+    submitAttendanceRef.current = submitAttendance;
+  });
+
+  useEffect(() => {
+    if (cameraMode !== 'qr' || qrStage !== 'scan' || !selfieDescriptor) return;
 
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d', { willReadFrequently: true });
@@ -177,19 +281,18 @@ export function AttendanceScannerModal({
             setCameraError('That is not a live BEC attendance QR. Keep the classroom QR in view.');
           } else {
             active = false;
-            setQrToken(decoded.data);
-            setSelectedSessionId(Number(match[1]));
+            const qrPayload = { sessionId: Number(match[1]), token: decoded.data };
+            setSelectedSessionId(qrPayload.sessionId);
+            setCameraError(null);
             setSubmitError(null);
             setSubmitSuccess(null);
-            setQrStage('face');
             stopCamera();
 
-            if (!faceEnrolled || !faceConsentGiven) {
-              setSubmitError('Enroll your face with consent in Profile before using QR attendance. Location and PIN remain available.');
+            const submit = submitAttendanceRef.current;
+            if (submit) {
+              void submit('qr', selfieDescriptor, qrPayload);
             } else {
-              setFaceStatus('Look at the front camera and blink once.');
-              blinkClosedRef.current = false;
-              void startCamera('face', 'user');
+              setSubmitError('Attendance verification is not ready. Please scan the QR again.');
             }
             return;
           }
@@ -203,109 +306,7 @@ export function AttendanceScannerModal({
       active = false;
       cancelAnimationFrame(frameId);
     };
-  }, [
-    cameraMode,
-    faceConsentGiven,
-    faceEnrolled,
-    startCamera,
-    stopCamera,
-  ]);
-
-  const selectedSession = activeSessions.find((session) => session.sessionId === selectedSessionId);
-  const activeRadius = selectedSession?.radiusMeters ?? gpsRadiusDefault;
-
-  const submitAttendance = async (
-    verificationOption: 'qr' | AttendanceOption,
-    descriptor?: number[]
-  ) => {
-    if (submissionLockRef.current) return;
-    submissionLockRef.current = true;
-    setSubmitting(true);
-    setSubmitError(null);
-    setSubmitSuccess(null);
-
-    try {
-      const response = await apiFetch<{ status: string; message: string }>(
-        '/api/student/attendance/submit',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            verificationOption,
-            sessionId: selectedSessionId || undefined,
-            qrToken: verificationOption === 'qr' ? qrToken : undefined,
-            faceDescriptor: verificationOption === 'qr' ? descriptor : undefined,
-            otpCode: verificationOption === 'otp' ? otpCode.trim() : undefined,
-            latitude: verificationOption === 'gps' ? coords?.lat ?? null : null,
-            longitude: verificationOption === 'gps' ? coords?.lng ?? null : null,
-          }),
-        }
-      );
-      setSubmitSuccess(response.message);
-      setFaceStatus(
-        verificationOption === 'qr'
-          ? 'Face matched. Attendance is present.'
-          : 'Attendance is present.'
-      );
-      stopCamera();
-      onSuccess();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Attendance verification failed.';
-      setSubmitError(message);
-      setFaceStatus(
-        message.toLowerCase().includes('face did not match')
-          ? 'Face did not match. Blink once and try again.'
-          : 'Attendance could not be verified. Review the error and retry.'
-      );
-    } finally {
-      submissionLockRef.current = false;
-      setSubmitting(false);
-    }
-  };
-
-  useEffect(() => {
-    if (cameraMode !== 'face') return;
-
-    let active = true;
-    let detecting = false;
-    let timeout: ReturnType<typeof setTimeout>;
-    const detectFrame = async () => {
-      if (!active || detecting) return;
-      detecting = true;
-      try {
-        const video = videoRef.current;
-        if (video) {
-          const capture = await extractFaceDescriptorFromVideo(video);
-          if (!capture) {
-            setFaceStatus('Keep exactly one face centered in the camera.');
-          } else if (capture.eyeAspectRatio < 0.18) {
-            blinkClosedRef.current = true;
-            setFaceStatus('Blink detected. Open your eyes to confirm.');
-          } else if (blinkClosedRef.current && capture.eyeAspectRatio > 0.23) {
-            blinkClosedRef.current = false;
-            setFaceStatus('Blink confirmed. Checking the face match…');
-            void submitAttendance('qr', capture.descriptor);
-          } else if (!submitting) {
-            setFaceStatus('Look at the camera and blink once.');
-          }
-        }
-      } catch (error) {
-        setCameraError(
-          error instanceof Error
-            ? `On-device face recognition failed: ${error.message}`
-            : 'On-device face recognition failed.'
-        );
-      } finally {
-        detecting = false;
-        if (active) timeout = setTimeout(detectFrame, 250);
-      }
-    };
-
-    void detectFrame();
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-    };
-  }, [cameraFacingMode, cameraMode, submitting]);
+  }, [cameraMode, qrStage, selfieDescriptor, stopCamera]);
 
   const scanGpsLocation = () => {
     setGpsError(null);
@@ -380,11 +381,17 @@ export function AttendanceScannerModal({
         <div className="sticky top-0 z-10 bg-gradient-to-r from-[#0066D9] via-[#087CF0] to-[#19C9F4] text-white px-5 py-4 flex items-center justify-between">
           <div>
             <h2 className="font-extrabold text-base">
-              {mode === 'qr' ? (qrStage === 'scan' ? 'Scan Class QR' : 'Face Authentication') : 'Mark Attendance'}
+              {mode === 'qr'
+                ? qrStage === 'selfie'
+                  ? 'BEC East · Live Selfie'
+                  : 'BEC Fast-Scan QR'
+                : 'Mark Attendance'}
             </h2>
             <p className="text-xs text-white/90">
               {mode === 'qr'
-                ? 'Scan the live QR, then blink at the front camera for face matching.'
+                ? qrStage === 'selfie'
+                  ? 'Step 1 of 2 · Capture a live selfie to verify attendance.'
+                  : 'Step 2 of 2 · Scan the faculty QR to mark attendance.'
                 : 'Use only the classroom location scan or the 4-digit PIN.'}
             </p>
           </div>
@@ -403,90 +410,183 @@ export function AttendanceScannerModal({
 
         <div className="p-5 space-y-4">
           {mode === 'qr' ? (
-            <section className="space-y-3">
-              <div className="rounded-2xl bg-[#F7FBFF] border border-[#DCEEFF] p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-extrabold text-[#12365A]">
-                      {qrStage === 'scan' ? 'Step 1 · Scan the faculty QR' : 'Step 2 · Match your enrolled face'}
-                    </p>
-                    <p className="text-[11px] text-[#71859B] mt-1">
-                      {qrStage === 'scan'
-                        ? 'Rear camera starts by default. Allow camera access when your browser asks.'
-                        : 'Front camera starts by default. Images stay on this device; only the face descriptor is sent for matching.'}
-                    </p>
-                  </div>
-                  <QrCode className="w-5 h-5 text-[#087CF0] shrink-0" />
+            <section className="space-y-4">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-2xl bg-[#F0F5FB] p-3">
+                <div className={`flex items-center gap-2 text-xs font-bold ${qrStage === 'selfie' ? 'text-[#087CF0]' : 'text-[#0E9F6E]'}`}>
+                  <span className={`grid h-7 w-7 place-items-center rounded-full text-white ${qrStage === 'selfie' ? 'bg-[#087CF0]' : 'bg-[#12C98B]'}`}>
+                    {qrStage === 'scan' ? <CheckCircle2 className="h-4 w-4" /> : '1'}
+                  </span>
+                  <span>Live Selfie</span>
                 </div>
+                <ArrowRight className="h-4 w-4 text-[#9AABBD]" aria-hidden="true" />
+                <div className={`flex items-center justify-end gap-2 text-xs font-bold ${qrStage === 'scan' ? 'text-[#087CF0]' : 'text-[#9AABBD]'}`}>
+                  <span>Fast Scan QR</span>
+                  <span className={`grid h-7 w-7 place-items-center rounded-full text-white ${qrStage === 'scan' ? 'bg-[#087CF0]' : 'bg-[#DCE5EF]'}`}>
+                    2
+                  </span>
+                </div>
+              </div>
 
-                {qrStage === 'face' && (!faceEnrolled || !faceConsentGiven) ? (
-                  <div className="mt-4 rounded-xl bg-[#FFFBEB] border border-[#F59E0B]/40 p-3 space-y-3">
-                    <p className="text-xs font-semibold text-[#92400E]">
-                      Face enrollment and consent are required for QR attendance. You can still mark attendance using the live-session location or PIN option.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        stopCamera();
-                        onClose();
-                        onRequestEnroll();
-                      }}
-                      className="px-3 py-2 rounded-lg bg-[#087CF0] text-white text-xs font-bold"
-                    >
-                      Go to face enrollment
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    {(activeQrCamera || activeFaceCamera) && (
-                      <div className="mt-4 rounded-2xl overflow-hidden border-2 border-[#087CF0] bg-[#12365A]">
-                        <video
-                          ref={videoRef}
-                          playsInline
-                          muted
-                          className={`w-full h-64 object-cover ${activeFaceCamera && cameraFacingMode === 'user' ? '-scale-x-100' : ''}`}
-                        />
-                        <div className="p-3 bg-[#12365A]/95 text-white flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold">
-                            {activeQrCamera ? 'Align the live classroom QR inside the frame.' : faceStatus}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void startCamera(
-                                activeQrCamera ? 'qr' : 'face',
-                                cameraFacingMode === 'user' ? 'environment' : 'user'
-                              )
-                            }
-                            disabled={submitting}
-                            className="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-bold disabled:opacity-50"
-                          >
-                            Switch to {cameraFacingMode === 'user' ? 'rear' : 'front'} camera
-                          </button>
-                        </div>
+              {targetSession && (
+                <div className="rounded-2xl bg-[#F8FAFC] border border-[#E5EAF0] p-3">
+                  <p className="text-[10px] font-bold tracking-wider text-[#9AABBD]">LIVE CLASS</p>
+                  <p className="mt-0.5 text-sm font-bold text-[#12365A]">
+                    {targetSession.subjectCode} · {targetSession.subjectName}
+                  </p>
+                  <p className="text-xs text-[#71859B]">
+                    {targetSession.classroomName}
+                  </p>
+                </div>
+              )}
+
+              {(!faceEnrolled || !faceConsentGiven) ? (
+                <div className="rounded-xl bg-[#FFFBEB] border border-[#F59E0B]/40 p-4 space-y-3">
+                  <p className="text-xs font-semibold text-[#92400E]">
+                    Face enrollment and consent are required for QR attendance. You can still mark attendance using the live-session location or PIN option.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopCamera();
+                      onClose();
+                      onRequestEnroll();
+                    }}
+                    className="px-3 py-2 rounded-lg bg-[#087CF0] text-white text-xs font-bold"
+                  >
+                    Go to face enrollment
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="relative overflow-hidden rounded-2xl border-2 border-[#087CF0] bg-[#081327]">
+                    {qrStage === 'selfie' && selfiePreview ? (
+                      <img
+                        src={selfiePreview}
+                        alt="Captured live selfie preview"
+                        className={`h-64 w-full object-contain ${cameraFacingMode === 'user' ? '-scale-x-100' : ''}`}
+                      />
+                    ) : (activeFaceCamera && qrStage === 'selfie') || (activeQrCamera && qrStage === 'scan') ? (
+                      <video
+                        ref={videoRef}
+                        playsInline
+                        muted
+                        className={`h-64 w-full object-cover ${activeFaceCamera && cameraFacingMode === 'user' ? '-scale-x-100' : ''}`}
+                      />
+                    ) : (
+                      <div className="grid h-64 place-items-center text-center text-sm text-white/80">
+                        <span>
+                          {submitting ? (
+                            <span className="inline-flex items-center gap-2">
+                              <LoaderCircle className="h-5 w-5 animate-spin" />
+                              Verifying attendance...
+                            </span>
+                          ) : cameraStarting ? (
+                            <span className="inline-flex items-center gap-2">
+                              <LoaderCircle className="h-5 w-5 animate-spin" />
+                              Starting camera...
+                            </span>
+                          ) : submitSuccess ? (
+                            'Attendance verified.'
+                          ) : 'Camera is paused.'}
+                        </span>
                       </div>
                     )}
+                    {activeQrCamera && qrStage === 'scan' && (
+                      <div className="pointer-events-none absolute inset-x-7 inset-y-6 rounded-3xl border-2 border-[#19C9F4]/90" />
+                    )}
+                    {selfiePreview && qrStage === 'selfie' && (
+                      <span className="absolute right-3 top-3 rounded-full bg-[#12C98B] px-3 py-1 text-xs font-bold text-white">
+                        <CheckCircle2 className="mr-1 inline h-4 w-4" />
+                        Selfie Ready
+                      </span>
+                    )}
+                  </div>
 
-                    {cameraError && (
-                      <div role="alert" className="mt-3 p-3 rounded-xl bg-[#FFF2F3] border border-[#FF5364]/30 space-y-2">
-                        <p className="text-xs font-semibold text-[#D62839]">{cameraError}</p>
+                  <p className="text-xs text-[#71859B]">
+                    {qrStage === 'selfie'
+                      ? 'Center your face and tap Capture Live Selfie. No blink is needed. The photo stays on this device.'
+                      : 'Use the rear camera to align the live classroom QR inside the frame. The selfie descriptor is used for face matching.'}
+                  </p>
+
+                  {cameraError && (
+                    <div role="alert" className="rounded-xl bg-[#FFF2F3] border border-[#FF5364]/30 p-3 space-y-2">
+                      <p className="text-xs font-semibold text-[#D62839]">{cameraError}</p>
+                      {!selfiePreview && !activeQrCamera && !activeFaceCamera && (
                         <button
                           type="button"
-                          onClick={() =>
-                            void startCamera(
-                              qrStage === 'scan' ? 'qr' : 'face',
-                              qrStage === 'scan' ? 'environment' : cameraFacingMode
-                            )
-                          }
+                          onClick={() => void startCamera(qrStage === 'selfie' ? 'face' : 'qr', qrStage === 'selfie' ? 'user' : 'environment')}
                           className="px-3 py-1.5 rounded-lg bg-[#087CF0] text-white text-xs font-bold"
                         >
                           Retry camera
                         </button>
-                      </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {qrStage === 'selfie' ? (
+                      selfiePreview ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={retakeLiveSelfie}
+                            disabled={submitting}
+                            className="flex items-center justify-center gap-2 rounded-xl bg-[#EEF3F9] px-3 py-3 text-xs font-bold text-[#12365A] disabled:opacity-60"
+                          >
+                            <RefreshCw className="h-4 w-4" />
+                            Retake
+                          </button>
+                          <button
+                            type="button"
+                            onClick={proceedToQrScan}
+                            disabled={!selfieDescriptor || submitting}
+                            className="flex items-center justify-center gap-2 rounded-xl bg-[#079A78] px-3 py-3 text-xs font-bold text-white disabled:opacity-60"
+                          >
+                            <QrCode className="h-4 w-4" />
+                            Proceed to QR
+                            <ArrowRight className="h-4 w-4" />
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void captureLiveSelfie()}
+                          disabled={!activeFaceCamera || submitting}
+                          className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] px-3 py-3.5 text-sm font-extrabold text-white disabled:opacity-60"
+                        >
+                          <Camera className="h-4 w-4" />
+                          Capture Live Selfie
+                        </button>
+                      )
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={retakeLiveSelfie}
+                          disabled={submitting}
+                          className="flex items-center justify-center gap-2 rounded-xl bg-[#EEF3F9] px-3 py-3 text-xs font-bold text-[#12365A] disabled:opacity-60"
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                          Retake Selfie
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            activeQrCamera
+                              ? void startCamera('qr', cameraFacingMode === 'environment' ? 'user' : 'environment')
+                              : void startCamera('qr', 'environment')
+                          }
+                          disabled={submitting || cameraStarting}
+                          className="flex items-center justify-center gap-2 rounded-xl bg-[#EEF3F9] px-3 py-3 text-xs font-bold text-[#12365A] disabled:opacity-60"
+                        >
+                          <Camera className="h-4 w-4" />
+                          {activeQrCamera ? 'Switch Lens' : 'Retry QR Scan'}
+                        </button>
+                      </>
                     )}
-                  </>
-                )}
-              </div>
+                  </div>
+                </>
+              )}
             </section>
           ) : (
             <section className="space-y-4">

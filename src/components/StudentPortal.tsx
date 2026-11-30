@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, downloadAuthenticatedCsv, useRealtimePolling } from '../lib/api';
 import {
+  captureVideoFrame,
   extractFaceDescriptorFromVideo,
   loadFaceRecognitionModels,
 } from '../lib/faceCapture';
@@ -58,6 +59,7 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerSessionId, setScannerSessionId] = useState<number | null>(null);
   const [scannerMode, setScannerMode] = useState<'qr' | 'session'>('qr');
+  const [syncingAttendance, setSyncingAttendance] = useState(false);
   const promptedSessionsRef = useRef(new Set<number>());
 
   const openScanner = (sessionId?: number | null, mode: 'qr' | 'session' = 'qr') => {
@@ -94,6 +96,9 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
   const [enrollCameraOn, setEnrollCameraOn] = useState(false);
   const [enrollFacingMode, setEnrollFacingMode] = useState<'user' | 'environment'>('user');
   const [enrollMsg, setEnrollMsg] = useState<string | null>(null);
+  const [enrollPreview, setEnrollPreview] = useState<string | null>(null);
+  const [enrollDescriptor, setEnrollDescriptor] = useState<number[] | null>(null);
+  const [enrollSaving, setEnrollSaving] = useState(false);
   const enrollVideoRef = useRef<HTMLVideoElement | null>(null);
   const enrollStreamRef = useRef<MediaStream | null>(null);
 
@@ -163,6 +168,8 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
 
   const startEnrollCamera = async (facingMode: 'user' | 'environment' = enrollFacingMode) => {
     setEnrollMsg(null);
+    setEnrollPreview(null);
+    setEnrollDescriptor(null);
     if (!window.isSecureContext) {
       setEnrollMsg('Camera requires HTTPS. Open this site using its secure HTTPS address on your phone.');
       return;
@@ -210,23 +217,47 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
     }
     try {
       const captured = await extractFaceDescriptorFromVideo(enrollVideoRef.current);
-      if (!captured) {
+      const preview = captureVideoFrame(enrollVideoRef.current);
+      if (!captured || !preview) {
         setEnrollMsg('Keep exactly one face centered in the camera and try again.');
         return;
       }
+      setEnrollDescriptor(captured.descriptor);
+      setEnrollPreview(preview);
+      setEnrollMsg('Photo captured. Review it, then enroll or retake.');
+      stopEnrollCamera();
+    } catch (err) {
+      setEnrollMsg(err instanceof Error ? err.message : 'Face capture failed.');
+    }
+  };
+
+  const handleSaveEnrolledFace = async () => {
+    if (!consentChecked) {
+      setEnrollMsg('Please check the biometric consent box before enrolling.');
+      return;
+    }
+    if (!enrollDescriptor) {
+      setEnrollMsg('Capture a face photo before enrolling.');
+      return;
+    }
+    setEnrollSaving(true);
+    try {
       const res = await apiFetch<{ user: AuthUser }>('/api/student/face/enroll', {
         method: 'POST',
         body: JSON.stringify({
-          descriptor: captured.descriptor,
+          descriptor: enrollDescriptor,
           consentGiven: true,
         }),
       });
       onUserUpdated(res.user);
       setEnrollMsg('Face embedding created on this device. The raw camera image is never uploaded.');
-      stopEnrollCamera();
-      loadData();
+      setEnrollPreview(null);
+      setEnrollDescriptor(null);
+      void loadData();
     } catch (err) {
       setEnrollMsg(err instanceof Error ? err.message : 'Face enrollment failed.');
+    } finally {
+      setEnrollSaving(false);
     }
   };
 
@@ -238,7 +269,9 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
       onUserUpdated(res.user);
       setConsentChecked(false);
       setEnrollMsg('Biometric facial template deleted and consent revoked.');
-      loadData();
+      setEnrollPreview(null);
+      setEnrollDescriptor(null);
+      void loadData();
     } catch (err) {
       setEnrollMsg(err instanceof Error ? err.message : 'Failed to delete biometric data.');
     }
@@ -293,6 +326,16 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
       );
     } catch {
       setError('Failed to download attendance CSV report.');
+    }
+  };
+
+  const handleSyncAttendance = async () => {
+    if (syncingAttendance) return;
+    setSyncingAttendance(true);
+    try {
+      await loadData();
+    } finally {
+      setSyncingAttendance(false);
     }
   };
 
@@ -494,12 +537,14 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                     </button>
                     <button
                       type="button"
-                      onClick={loadData}
+                      onClick={() => void handleSyncAttendance()}
+                      disabled={syncingAttendance}
                       aria-label="Sync attendance records"
-                      className="w-full py-3 px-4 rounded-xl bg-white/18 hover:bg-white/28 border border-white/25 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      aria-busy={syncingAttendance}
+                      className="w-full py-3 px-4 rounded-xl bg-white/18 hover:bg-white/28 border border-white/25 text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-70"
                     >
-                      <RefreshCw className="w-4 h-4" />
-                      <span>Sync Attendance</span>
+                      <RefreshCw className={`w-4 h-4 ${syncingAttendance ? 'animate-spin' : ''}`} />
+                      <span>{syncingAttendance ? 'Syncing...' : 'Sync Attendance'}</span>
                     </button>
                   </div>
                 </div>
@@ -1052,9 +1097,18 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                         <video ref={enrollVideoRef} playsInline muted className="w-full h-48 object-cover" />
                       </div>
                     )}
+                    {enrollPreview && (
+                      <div className="rounded-2xl overflow-hidden border-2 border-[#12C98B] bg-[#12365A]">
+                        <img
+                          src={enrollPreview}
+                          alt="Captured face enrollment photo preview"
+                          className={`w-full h-48 object-cover ${enrollFacingMode === 'user' ? '-scale-x-100' : ''}`}
+                        />
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap gap-2">
-                      {!enrollCameraOn ? (
+                      {!enrollCameraOn && !enrollPreview ? (
                         <button
                           type="button"
                           onClick={() => void startEnrollCamera()}
@@ -1078,7 +1132,7 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                             onClick={handleEnrollFace}
                             className="px-4 py-2.5 rounded-xl bg-[#12C98B] hover:bg-[#0EB57C] text-white text-xs font-bold cursor-pointer"
                           >
-                            Capture & Enroll Face
+                            Capture Photo
                           </button>
                           <button
                             type="button"
@@ -1086,6 +1140,25 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                             className="px-4 py-2.5 rounded-xl bg-[#EAF7FF] text-[#12365A] text-xs font-bold cursor-pointer"
                           >
                             Cancel
+                          </button>
+                        </>
+                      )}
+                      {enrollPreview && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void startEnrollCamera(enrollFacingMode)}
+                            className="px-4 py-2.5 rounded-xl bg-[#EAF7FF] text-[#12365A] text-xs font-bold cursor-pointer"
+                          >
+                            Retake Photo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveEnrolledFace()}
+                            disabled={enrollSaving || !consentChecked}
+                            className="px-4 py-2.5 rounded-xl bg-[#12C98B] hover:bg-[#0EB57C] text-white text-xs font-bold cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                          >
+                            {enrollSaving ? 'Enrolling...' : 'Enroll Face'}
                           </button>
                         </>
                       )}
