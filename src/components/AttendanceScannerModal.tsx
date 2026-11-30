@@ -1,0 +1,613 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import jsQR from 'jsqr';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Hash,
+  MapPin,
+  QrCode,
+  X,
+} from 'lucide-react';
+import { apiFetch } from '../lib/api';
+import {
+  extractFaceDescriptorFromVideo,
+  loadFaceRecognitionModels,
+} from '../lib/faceCapture';
+import type { ActiveSessionBanner } from '../shared/types';
+
+interface AttendanceScannerModalProps {
+  open: boolean;
+  mode: 'qr' | 'session';
+  activeSessions: ActiveSessionBanner[];
+  initialSessionId?: number | null;
+  faceEnrolled: boolean;
+  faceConsentGiven: boolean;
+  gpsRadiusDefault: number;
+  onClose: () => void;
+  onSuccess: () => void;
+  onRequestEnroll: () => void;
+}
+
+type AttendanceOption = 'gps' | 'otp';
+type CameraMode = 'off' | 'qr' | 'face';
+type CameraFacingMode = 'user' | 'environment';
+
+export function AttendanceScannerModal({
+  open,
+  mode,
+  activeSessions,
+  initialSessionId,
+  faceEnrolled,
+  faceConsentGiven,
+  gpsRadiusDefault,
+  onClose,
+  onSuccess,
+  onRequestEnroll,
+}: AttendanceScannerModalProps) {
+  const [selectedSessionId, setSelectedSessionId] = useState(
+    initialSessionId || activeSessions[0]?.sessionId || 0
+  );
+  const [option, setOption] = useState<AttendanceOption>('gps');
+  const [qrStage, setQrStage] = useState<'scan' | 'face'>('scan');
+  const [qrToken, setQrToken] = useState('');
+  const [faceStatus, setFaceStatus] = useState('Look at the front camera and blink once.');
+  const [cameraMode, setCameraMode] = useState<CameraMode>('off');
+  const [cameraFacingMode, setCameraFacingMode] = useState<CameraFacingMode>('environment');
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<'idle' | 'locating' | 'ready' | 'error'>('idle');
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const blinkClosedRef = useRef(false);
+  const submissionLockRef = useRef(false);
+
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    setCameraMode('off');
+  }, []);
+
+  const startCamera = useCallback(
+    async (nextMode: Exclude<CameraMode, 'off'>, facingMode: CameraFacingMode) => {
+      stopCamera();
+      setCameraError(null);
+
+      if (!window.isSecureContext) {
+        setCameraError('Camera access requires HTTPS. Open this site using its secure HTTPS address on your phone.');
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCameraError('This browser does not support camera access. Open the site in an up-to-date browser.');
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode }, width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+        streamRef.current = stream;
+        if (nextMode === 'face') {
+          setFaceStatus('Loading the on-device face model…');
+          await loadFaceRecognitionModels();
+        }
+        setCameraFacingMode(facingMode);
+        setCameraMode(nextMode);
+      } catch (error) {
+        stopCamera();
+        const message = error instanceof Error ? error.message : 'Camera or face model unavailable.';
+        setCameraError(
+          !window.isSecureContext
+            ? 'Camera access requires HTTPS. Open this site using its secure HTTPS address on your phone.'
+            : `Camera permission or face model error: ${message}. Allow camera access in browser site settings and retry.`
+        );
+      }
+    },
+    [stopCamera]
+  );
+
+  useEffect(() => {
+    if (!open) {
+      stopCamera();
+      return;
+    }
+
+    setSelectedSessionId(initialSessionId || activeSessions[0]?.sessionId || 0);
+    setOption('gps');
+    setQrStage('scan');
+    setQrToken('');
+    setOtpCode('');
+    setCoords(null);
+    setGpsStatus('idle');
+    setGpsError(null);
+    setCameraError(null);
+    setSubmitError(null);
+    setSubmitSuccess(null);
+    blinkClosedRef.current = false;
+
+    if (mode === 'qr') {
+      void startCamera('qr', 'environment');
+    } else {
+      stopCamera();
+    }
+
+    return stopCamera;
+  }, [open, mode, initialSessionId, startCamera, stopCamera]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || cameraMode === 'off' || !streamRef.current) return;
+    video.srcObject = streamRef.current;
+    void video.play().catch(() => {
+      setCameraError('The browser could not start camera playback. Check camera permission and retry.');
+    });
+  }, [cameraMode]);
+
+  useEffect(() => {
+    if (!open || mode !== 'session' || selectedSessionId) return;
+    const nextSession = activeSessions.find((session) => !session.alreadyMarked) ?? activeSessions[0];
+    if (nextSession) setSelectedSessionId(nextSession.sessionId);
+  }, [activeSessions, mode, open, selectedSessionId]);
+
+  useEffect(() => {
+    if (cameraMode !== 'qr') return;
+
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    let active = true;
+    let frameId = 0;
+
+    const scanFrame = () => {
+      if (!active) return;
+      const video = videoRef.current;
+      if (video && context && video.readyState === video.HAVE_ENOUGH_DATA) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const image = context.getImageData(0, 0, canvas.width, canvas.height);
+        const decoded = jsQR(image.data, image.width, image.height);
+        if (decoded?.data) {
+          const match = decoded.data.match(/^BECQR:(\d+)\.[^.]+\.(\d+)\.([a-f\d]+)$/i);
+          if (!match) {
+            setCameraError('That is not a live BEC attendance QR. Keep the classroom QR in view.');
+          } else {
+            active = false;
+            setQrToken(decoded.data);
+            setSelectedSessionId(Number(match[1]));
+            setSubmitError(null);
+            setSubmitSuccess(null);
+            setQrStage('face');
+            stopCamera();
+
+            if (!faceEnrolled || !faceConsentGiven) {
+              setSubmitError('Enroll your face with consent in Profile before using QR attendance. Location and PIN remain available.');
+            } else {
+              setFaceStatus('Look at the front camera and blink once.');
+              blinkClosedRef.current = false;
+              void startCamera('face', 'user');
+            }
+            return;
+          }
+        }
+      }
+      frameId = requestAnimationFrame(scanFrame);
+    };
+
+    frameId = requestAnimationFrame(scanFrame);
+    return () => {
+      active = false;
+      cancelAnimationFrame(frameId);
+    };
+  }, [
+    cameraMode,
+    faceConsentGiven,
+    faceEnrolled,
+    startCamera,
+    stopCamera,
+  ]);
+
+  const selectedSession = activeSessions.find((session) => session.sessionId === selectedSessionId);
+  const activeRadius = selectedSession?.radiusMeters ?? gpsRadiusDefault;
+
+  const submitAttendance = async (
+    verificationOption: 'qr' | AttendanceOption,
+    descriptor?: number[]
+  ) => {
+    if (submissionLockRef.current) return;
+    submissionLockRef.current = true;
+    setSubmitting(true);
+    setSubmitError(null);
+    setSubmitSuccess(null);
+
+    try {
+      const response = await apiFetch<{ status: string; message: string }>(
+        '/api/student/attendance/submit',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            verificationOption,
+            sessionId: selectedSessionId || undefined,
+            qrToken: verificationOption === 'qr' ? qrToken : undefined,
+            faceDescriptor: verificationOption === 'qr' ? descriptor : undefined,
+            otpCode: verificationOption === 'otp' ? otpCode.trim() : undefined,
+            latitude: verificationOption === 'gps' ? coords?.lat ?? null : null,
+            longitude: verificationOption === 'gps' ? coords?.lng ?? null : null,
+          }),
+        }
+      );
+      setSubmitSuccess(response.message);
+      setFaceStatus(
+        verificationOption === 'qr'
+          ? 'Face matched. Attendance is present.'
+          : 'Attendance is present.'
+      );
+      stopCamera();
+      onSuccess();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Attendance verification failed.';
+      setSubmitError(message);
+      setFaceStatus(
+        message.toLowerCase().includes('face did not match')
+          ? 'Face did not match. Blink once and try again.'
+          : 'Attendance could not be verified. Review the error and retry.'
+      );
+    } finally {
+      submissionLockRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (cameraMode !== 'face') return;
+
+    let active = true;
+    let detecting = false;
+    let timeout: ReturnType<typeof setTimeout>;
+    const detectFrame = async () => {
+      if (!active || detecting) return;
+      detecting = true;
+      try {
+        const video = videoRef.current;
+        if (video) {
+          const capture = await extractFaceDescriptorFromVideo(video);
+          if (!capture) {
+            setFaceStatus('Keep exactly one face centered in the camera.');
+          } else if (capture.eyeAspectRatio < 0.18) {
+            blinkClosedRef.current = true;
+            setFaceStatus('Blink detected. Open your eyes to confirm.');
+          } else if (blinkClosedRef.current && capture.eyeAspectRatio > 0.23) {
+            blinkClosedRef.current = false;
+            setFaceStatus('Blink confirmed. Checking the face match…');
+            void submitAttendance('qr', capture.descriptor);
+          } else if (!submitting) {
+            setFaceStatus('Look at the camera and blink once.');
+          }
+        }
+      } catch (error) {
+        setCameraError(
+          error instanceof Error
+            ? `On-device face recognition failed: ${error.message}`
+            : 'On-device face recognition failed.'
+        );
+      } finally {
+        detecting = false;
+        if (active) timeout = setTimeout(detectFrame, 250);
+      }
+    };
+
+    void detectFrame();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+    };
+  }, [cameraFacingMode, cameraMode, submitting]);
+
+  const scanGpsLocation = () => {
+    setGpsError(null);
+    setCoords(null);
+    if (!window.isSecureContext) {
+      setGpsStatus('error');
+      setGpsError('Location access requires HTTPS. Open this site using its secure HTTPS address on your phone.');
+      return;
+    }
+    if (!navigator.geolocation) {
+      setGpsStatus('error');
+      setGpsError('This browser does not support location access. Use the PIN option instead.');
+      return;
+    }
+
+    setGpsStatus('locating');
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setCoords({
+          lat: Number(position.coords.latitude.toFixed(6)),
+          lng: Number(position.coords.longitude.toFixed(6)),
+        });
+        setGpsStatus('ready');
+      },
+      (error) => {
+        setGpsStatus('error');
+        setGpsError(
+          error.code === error.PERMISSION_DENIED
+            ? 'Location permission was denied. Allow location in browser site settings, or use the PIN option.'
+            : `Location scan failed: ${error.message}. Retry or use the PIN option.`
+        );
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  };
+
+  const handleSessionSubmit = () => {
+    setSubmitError(null);
+    if (!selectedSessionId || !selectedSession) {
+      setSubmitError('The live class is still loading. Please wait a moment and retry.');
+      return;
+    }
+    if (selectedSession.alreadyMarked) {
+      setSubmitError('Attendance is already marked for this session.');
+      return;
+    }
+    if (option === 'gps' && !coords) {
+      setSubmitError('Scan your current location first, or choose the PIN option.');
+      return;
+    }
+    if (option === 'otp' && !/^\d{4}$/.test(otpCode.trim())) {
+      setSubmitError('Enter the current 4-digit PIN shown by your faculty.');
+      return;
+    }
+    void submitAttendance(option);
+  };
+
+  if (!open) return null;
+
+  const activeFaceCamera = cameraMode === 'face';
+  const activeQrCamera = cameraMode === 'qr';
+  const targetSession = selectedSession || activeSessions.find((session) => !session.alreadyMarked);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#12365A]/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={mode === 'qr' ? 'Scan QR and verify face' : 'Location or PIN attendance'}
+    >
+      <div className="w-full max-w-xl bg-white rounded-t-3xl sm:rounded-3xl border border-[#DCEEFF] shadow-2xl max-h-[92vh] overflow-y-auto">
+        <div className="sticky top-0 z-10 bg-gradient-to-r from-[#0066D9] via-[#087CF0] to-[#19C9F4] text-white px-5 py-4 flex items-center justify-between">
+          <div>
+            <h2 className="font-extrabold text-base">
+              {mode === 'qr' ? (qrStage === 'scan' ? 'Scan Class QR' : 'Face Authentication') : 'Mark Attendance'}
+            </h2>
+            <p className="text-xs text-white/90">
+              {mode === 'qr'
+                ? 'Scan the live QR, then blink at the front camera for face matching.'
+                : 'Use only the classroom location scan or the 4-digit PIN.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              stopCamera();
+              onClose();
+            }}
+            aria-label="Close attendance"
+            className="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {mode === 'qr' ? (
+            <section className="space-y-3">
+              <div className="rounded-2xl bg-[#F7FBFF] border border-[#DCEEFF] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#12365A]">
+                      {qrStage === 'scan' ? 'Step 1 · Scan the faculty QR' : 'Step 2 · Match your enrolled face'}
+                    </p>
+                    <p className="text-[11px] text-[#71859B] mt-1">
+                      {qrStage === 'scan'
+                        ? 'Rear camera starts by default. Allow camera access when your browser asks.'
+                        : 'Front camera starts by default. Images stay on this device; only the face descriptor is sent for matching.'}
+                    </p>
+                  </div>
+                  <QrCode className="w-5 h-5 text-[#087CF0] shrink-0" />
+                </div>
+
+                {qrStage === 'face' && (!faceEnrolled || !faceConsentGiven) ? (
+                  <div className="mt-4 rounded-xl bg-[#FFFBEB] border border-[#F59E0B]/40 p-3 space-y-3">
+                    <p className="text-xs font-semibold text-[#92400E]">
+                      Face enrollment and consent are required for QR attendance. You can still mark attendance using the live-session location or PIN option.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        stopCamera();
+                        onClose();
+                        onRequestEnroll();
+                      }}
+                      className="px-3 py-2 rounded-lg bg-[#087CF0] text-white text-xs font-bold"
+                    >
+                      Go to face enrollment
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    {(activeQrCamera || activeFaceCamera) && (
+                      <div className="mt-4 rounded-2xl overflow-hidden border-2 border-[#087CF0] bg-[#12365A]">
+                        <video
+                          ref={videoRef}
+                          playsInline
+                          muted
+                          className={`w-full h-64 object-cover ${activeFaceCamera && cameraFacingMode === 'user' ? '-scale-x-100' : ''}`}
+                        />
+                        <div className="p-3 bg-[#12365A]/95 text-white flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold">
+                            {activeQrCamera ? 'Align the live classroom QR inside the frame.' : faceStatus}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void startCamera(
+                                activeQrCamera ? 'qr' : 'face',
+                                cameraFacingMode === 'user' ? 'environment' : 'user'
+                              )
+                            }
+                            disabled={submitting}
+                            className="shrink-0 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-bold disabled:opacity-50"
+                          >
+                            Switch to {cameraFacingMode === 'user' ? 'rear' : 'front'} camera
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {cameraError && (
+                      <div role="alert" className="mt-3 p-3 rounded-xl bg-[#FFF2F3] border border-[#FF5364]/30 space-y-2">
+                        <p className="text-xs font-semibold text-[#D62839]">{cameraError}</p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void startCamera(
+                              qrStage === 'scan' ? 'qr' : 'face',
+                              qrStage === 'scan' ? 'environment' : cameraFacingMode
+                            )
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-[#087CF0] text-white text-xs font-bold"
+                        >
+                          Retry camera
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </section>
+          ) : (
+            <section className="space-y-4">
+              {targetSession ? (
+                <div className="rounded-xl bg-[#F4FAFF] border border-[#DCEEFF] p-3">
+                  <p className="text-xs font-extrabold text-[#12365A]">
+                    {targetSession.subjectCode} — {targetSession.subjectName}
+                  </p>
+                  <p className="text-[11px] text-[#71859B] mt-1">
+                    {targetSession.facultyName} · {targetSession.classroomName}
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-xl bg-[#F4FAFF] border border-[#DCEEFF] p-3 text-xs text-[#71859B]">
+                  No live class session is available yet. This popup appears when faculty starts attendance.
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOption('gps');
+                    setSubmitError(null);
+                  }}
+                  aria-pressed={option === 'gps'}
+                  className={`p-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-2 ${
+                    option === 'gps'
+                      ? 'bg-[#087CF0] border-[#087CF0] text-white'
+                      : 'bg-[#F4FAFF] border-[#DCEEFF] text-[#12365A]'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4" />
+                  Location scan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOption('otp');
+                    setSubmitError(null);
+                  }}
+                  aria-pressed={option === 'otp'}
+                  className={`p-3 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-2 ${
+                    option === 'otp'
+                      ? 'bg-[#087CF0] border-[#087CF0] text-white'
+                      : 'bg-[#F4FAFF] border-[#DCEEFF] text-[#12365A]'
+                  }`}
+                >
+                  <Hash className="w-4 h-4" />
+                  PIN
+                </button>
+              </div>
+
+              {option === 'gps' ? (
+                <div className="rounded-2xl bg-[#F7FBFF] border border-[#DCEEFF] p-4 space-y-3">
+                  <p className="text-xs text-[#71859B]">
+                    Scan your current location. The server checks it is within {activeRadius}m of the classroom.
+                    HTTPS and location permission are required.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={scanGpsLocation}
+                    disabled={gpsStatus === 'locating'}
+                    className="w-full py-3 rounded-xl bg-[#087CF0] text-white text-xs font-extrabold disabled:opacity-60"
+                  >
+                    {gpsStatus === 'locating' ? 'Scanning location…' : coords ? 'Rescan location' : 'Allow & scan location'}
+                  </button>
+                  {coords && (
+                    <p className="text-xs font-semibold text-[#0E9F6E] bg-[#ECFDF5] px-3 py-2 rounded-lg">
+                      Location captured: {coords.lat}, {coords.lng}
+                    </p>
+                  )}
+                  {gpsError && <p role="alert" className="text-xs font-semibold text-[#D62839]">{gpsError}</p>}
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-[#F7FBFF] border border-[#DCEEFF] p-4 space-y-2">
+                  <label htmlFor="attendance-pin" className="text-xs font-extrabold text-[#12365A]">
+                    Enter the current 4-digit PIN shown by faculty
+                  </label>
+                  <input
+                    id="attendance-pin"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={4}
+                    value={otpCode}
+                    onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, '').slice(0, 4))}
+                    placeholder="0000"
+                    className="w-full px-4 py-3 rounded-xl border border-[#DCEEFF] bg-white text-center text-2xl font-mono font-extrabold tracking-[0.45em] text-[#0066D9]"
+                  />
+                </div>
+              )}
+            </section>
+          )}
+
+          {submitError && (
+            <div role="alert" className="p-3.5 rounded-xl bg-[#FFF2F3] border border-[#FF5364]/40 text-xs font-semibold text-[#D62839] flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          {submitSuccess && (
+            <div role="status" className="p-3.5 rounded-xl bg-[#ECFDF5] border border-[#12C98B]/40 text-xs font-semibold text-[#0E9F6E] flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{submitSuccess}</span>
+            </div>
+          )}
+
+          {mode === 'session' && (
+            <button
+              type="button"
+              onClick={handleSessionSubmit}
+              disabled={submitting || !targetSession || targetSession.alreadyMarked}
+              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] text-white font-extrabold text-sm disabled:opacity-60"
+            >
+              {submitting ? 'Checking…' : option === 'gps' ? 'Verify location & mark present' : 'Verify PIN & mark present'}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

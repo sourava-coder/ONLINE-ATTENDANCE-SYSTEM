@@ -1,0 +1,6 @@
+{
+  "name": "BEC Smart College Attendance Management System",
+  "description": "Full-stack college attendance management system with role-based Admin, Faculty, and Student portals, rotating QR and 4-digit OTP sessions, GPS geofencing, face verification adapter, real-time updates, and PostgreSQL/SQLite persistence.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
