@@ -53,6 +53,30 @@ export async function extractFaceDescriptorFromVideo(
   };
 }
 
+export async function extractFaceDescriptorFromImageData(
+  imageData: string
+): Promise<LiveFaceCapture | null> {
+  const image = new Image();
+  image.src = imageData;
+  await image.decode();
+
+  await loadFaceRecognitionModels();
+  const faceapi = await loadFaceApi();
+  const detections = await faceapi
+    .detectAllFaces(
+      image,
+      new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.6 })
+    )
+    .withFaceLandmarks()
+    .withFaceDescriptors();
+
+  if (detections.length !== 1) return null;
+
+  return {
+    descriptor: Array.from(detections[0].descriptor),
+  };
+}
+
 export function captureVideoFrame(video: HTMLVideoElement): string | null {
   if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0) {
     return null;
