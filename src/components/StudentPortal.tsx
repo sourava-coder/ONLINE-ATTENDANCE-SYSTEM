@@ -36,6 +36,7 @@ import type {
 import { PortalHeader } from './PortalHeader';
 import { AttendanceScannerModal } from './AttendanceScannerModal';
 import { EditStudentProfileModal } from './EditStudentProfileModal';
+import { DashboardLoadingScreen } from './DashboardLoadingScreen';
 
 interface StudentPortalProps {
   user: AuthUser;
@@ -348,14 +349,7 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 space-y-5">
         {loading && !dashboard ? (
-          <div className="space-y-4">
-            <div className="h-64 rounded-3xl bg-[#087CF0]/20 animate-pulse" />
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="h-40 rounded-3xl bg-white animate-pulse" />
-              <div className="h-40 rounded-3xl bg-white animate-pulse" />
-              <div className="h-40 rounded-3xl bg-white animate-pulse" />
-            </div>
-          </div>
+          <DashboardLoadingScreen role="student" />
         ) : error && !dashboard ? (
           <div className="p-6 bg-white rounded-3xl border border-[#FF5364]/40 text-center">
             <p className="text-sm font-bold text-[#FF5364]">{error}</p>

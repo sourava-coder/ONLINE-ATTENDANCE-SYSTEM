@@ -21,6 +21,7 @@ import {
 import { apiFetch, downloadAuthenticatedCsv } from '../lib/api';
 import type { AuthUser, SystemSettings } from '../shared/types';
 import { PortalHeader } from './PortalHeader';
+import { DashboardLoadingScreen } from './DashboardLoadingScreen';
 
 interface AdminPortalProps {
   user: AuthUser;
@@ -81,6 +82,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
   const [editingRecord, setEditingRecord] = useState<EditingRecord | null>(null);
   const [wipePhrase, setWipePhrase] = useState('');
   const [isWipingData, setIsWipingData] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
 
   const activeAcademicSession =
     academics?.academicSessions?.find((session: any) => session.is_current) ??
@@ -514,6 +516,8 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
       });
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Failed to load admin data');
+    } finally {
+      setInitialLoading(false);
     }
   }, []);
 
@@ -803,6 +807,10 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
     { id: 'reports', label: 'Reports', icon: FileText },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
+
+  if (initialLoading) {
+    return <DashboardLoadingScreen role="admin" fullScreen />;
+  }
 
   return (
     <div className="min-h-screen bg-[#EAF7FF] pb-12">

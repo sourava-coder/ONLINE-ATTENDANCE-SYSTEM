@@ -6,6 +6,7 @@ import {
   EyeOff,
   GraduationCap,
   KeyRound,
+  LoaderCircle,
   Lock,
   Mail,
   MapPin,
@@ -334,7 +335,14 @@ export function LoginPortal({ onLoginSuccess }: LoginPortalProps) {
               disabled={loading}
               className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] hover:from-[#0066D9] hover:to-[#0055B8] text-white font-bold text-sm shadow-[0_6px_18px_rgba(8,124,240,0.3)] transition-all disabled:opacity-60 cursor-pointer"
             >
-              {loading ? 'Authenticating...' : `Sign in to ${cfg.label} Portal`}
+              {loading ? (
+                <span className="inline-flex items-center justify-center gap-2">
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Signing in...
+                </span>
+              ) : (
+                `Sign in to ${cfg.label} Portal`
+              )}
             </button>
           </form>
 
@@ -463,7 +471,14 @@ export function LoginPortal({ onLoginSuccess }: LoginPortalProps) {
                   disabled={resetLoading}
                   className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] hover:from-[#0066D9] hover:to-[#0055B8] text-white text-xs font-extrabold shadow-[0_6px_16px_rgba(8,124,240,0.3)] disabled:opacity-60 cursor-pointer"
                 >
-                  {resetLoading ? 'Resetting...' : 'Reset Password'}
+                  {resetLoading ? (
+                    <span className="inline-flex items-center justify-center gap-2">
+                      <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      Resetting...
+                    </span>
+                  ) : (
+                    'Reset Password'
+                  )}
                 </button>
               </div>
             </form>

@@ -23,6 +23,7 @@ import type {
   SystemSettings,
 } from '../shared/types';
 import { PortalHeader } from './PortalHeader';
+import { DashboardLoadingScreen } from './DashboardLoadingScreen';
 
 interface FacultyPortalProps {
   user: AuthUser;
@@ -238,7 +239,7 @@ export function FacultyPortal({ user, onLogout }: FacultyPortalProps) {
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 space-y-6">
         {loading && !data ? (
-          <div className="h-64 rounded-3xl bg-white animate-pulse" />
+          <DashboardLoadingScreen role="faculty" />
         ) : data ? (
           <>
             {/* Faculty Gradient Hero */}
