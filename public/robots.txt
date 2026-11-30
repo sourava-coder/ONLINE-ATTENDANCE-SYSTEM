@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://online-attendance-system-2-0.vercel.app/sitemap.xml
