@@ -22,7 +22,7 @@ interface AttendanceScannerModalProps {
   initialSessionId?: number | null;
   gpsRadiusDefault: number;
   onClose: () => void;
-  onSuccess: (sessionId?: number) => void;
+  onSuccess: (sessionId?: number, message?: string) => void;
 }
 
 type AttendanceOption = 'gps' | 'otp';
@@ -209,7 +209,7 @@ export function AttendanceScannerModal({
       );
       setSubmitSuccess(response.message);
       stopCamera();
-      onSuccess(qrPayload?.sessionId ?? (selectedSessionId || undefined));
+      onSuccess(qrPayload?.sessionId ?? (selectedSessionId || undefined), response.message);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Attendance verification failed.';
       setSubmitError(message);

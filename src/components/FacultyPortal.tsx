@@ -229,6 +229,9 @@ export function FacultyPortal({ user, onLogout }: FacultyPortalProps) {
 
   const live = data?.liveSession;
   const ttlTotal = data?.settings.qr_expiry_seconds || 30;
+  const selectedAssignment = data?.assignments.find(
+    (assignment) => assignment.assignmentId === selectedAssignmentId
+  );
 
   return (
     <div className="min-h-screen bg-[#EAF7FF] pb-12">
@@ -341,6 +344,15 @@ export function FacultyPortal({ user, onLogout }: FacultyPortalProps) {
                         ))}
                       </select>
                     </div>
+
+                    {selectedAssignment && (
+                      <div className="md:col-span-3 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] px-4 py-3">
+                        <p className="text-[10px] uppercase font-extrabold text-[#71859B]">Section {selectedAssignment.sectionName}</p>
+                        <p className="mt-1 text-lg font-extrabold text-[#12365A]">
+                          {selectedAssignment.enrolledCount} Students
+                        </p>
+                      </div>
+                    )}
 
                     <div className="md:col-span-4">
                       <label htmlFor="fac-room" className="block text-xs font-bold text-[#12365A] mb-1.5">
@@ -579,6 +591,9 @@ export function FacultyPortal({ user, onLogout }: FacultyPortalProps) {
                         </p>
                         <p className="text-xs text-[#71859B] mt-0.5">
                           {a.departmentCode} {a.sectionName} · {a.classroomName}
+                        </p>
+                        <p className="text-xs font-extrabold text-[#087CF0] mt-1">
+                          {a.enrolledCount} students enrolled
                         </p>
                       </div>
                       <div className="text-right shrink-0">

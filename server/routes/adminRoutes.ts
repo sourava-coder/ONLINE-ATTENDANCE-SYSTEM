@@ -59,6 +59,141 @@ async function deleteAdminRecord(
 
   try {
     await db.transaction(async () => {
+      if (table === 'departments') {
+        const facultyRows = await db.prepare('SELECT id, profile_id FROM faculty WHERE department_id = ?').all(id) as Array<{ id: number; profile_id: number }>;
+        const studentRows = await db.prepare('SELECT id, profile_id FROM students WHERE department_id = ?').all(id) as Array<{ id: number; profile_id: number }>;
+        for (const facultyRow of facultyRows) {
+          await db.prepare(
+            `DELETE FROM attendance_records WHERE session_id IN (SELECT id FROM attendance_sessions WHERE faculty_id = ?)`
+          ).run(facultyRow.id);
+          await db.prepare('DELETE FROM notifications WHERE recipient_profile_id = ?').run(facultyRow.profile_id);
+          await db.prepare('DELETE FROM attendance_sessions WHERE faculty_id = ?').run(facultyRow.id);
+          await db.prepare('DELETE FROM faculty_assignments WHERE faculty_id = ?').run(facultyRow.id);
+          await db.prepare('DELETE FROM audit_logs WHERE actor_profile_id = ?').run(facultyRow.profile_id);
+          await db.prepare('DELETE FROM faculty WHERE id = ?').run(facultyRow.id);
+          await db.prepare('DELETE FROM profiles WHERE id = ?').run(facultyRow.profile_id);
+        }
+        for (const studentRow of studentRows) {
+          await db.prepare('DELETE FROM notifications WHERE recipient_profile_id = ?').run(studentRow.profile_id);
+          await db.prepare('DELETE FROM attendance_records WHERE student_id = ?').run(studentRow.id);
+          await db.prepare('DELETE FROM face_verification_records WHERE student_id = ?').run(studentRow.id);
+          await db.prepare('DELETE FROM student_enrollments WHERE student_id = ?').run(studentRow.id);
+          await db.prepare('DELETE FROM audit_logs WHERE actor_profile_id = ?').run(studentRow.profile_id);
+          await db.prepare('DELETE FROM students WHERE id = ?').run(studentRow.id);
+          await db.prepare('DELETE FROM profiles WHERE id = ?').run(studentRow.profile_id);
+        }
+        await db.prepare(
+          `DELETE FROM notifications WHERE related_session_id IN
+           (SELECT id FROM attendance_sessions WHERE subject_id IN (SELECT id FROM subjects WHERE department_id = ?)
+             OR section_id IN (SELECT id FROM sections WHERE department_id = ?))`
+        ).run(id, id);
+        await db.prepare(
+          `DELETE FROM attendance_records WHERE session_id IN
+           (SELECT id FROM attendance_sessions WHERE subject_id IN (SELECT id FROM subjects WHERE department_id = ?)
+             OR section_id IN (SELECT id FROM sections WHERE department_id = ?))`
+        ).run(id, id);
+        await db.prepare(
+          `DELETE FROM attendance_sessions WHERE subject_id IN (SELECT id FROM subjects WHERE department_id = ?)
+           OR section_id IN (SELECT id FROM sections WHERE department_id = ?)`
+        ).run(id, id);
+        await db.prepare(
+          `DELETE FROM faculty_assignments WHERE subject_id IN (SELECT id FROM subjects WHERE department_id = ?)
+           OR section_id IN (SELECT id FROM sections WHERE department_id = ?)`
+        ).run(id, id);
+        await db.prepare('DELETE FROM student_enrollments WHERE subject_id IN (SELECT id FROM subjects WHERE department_id = ?)').run(id);
+        await db.prepare('DELETE FROM subjects WHERE department_id = ?').run(id);
+        await db.prepare('DELETE FROM sections WHERE department_id = ?').run(id);
+      } else if (table === 'subjects') {
+        await db.prepare(
+          `DELETE FROM notifications
+           WHERE related_session_id IN (SELECT id FROM attendance_sessions WHERE subject_id = ?)`
+        ).run(id);
+        await db.prepare(
+          `DELETE FROM attendance_records
+           WHERE session_id IN (SELECT id FROM attendance_sessions WHERE subject_id = ?)`
+        ).run(id);
+        await db.prepare('DELETE FROM attendance_sessions WHERE subject_id = ?').run(id);
+        await db.prepare('DELETE FROM faculty_assignments WHERE subject_id = ?').run(id);
+        await db.prepare('DELETE FROM student_enrollments WHERE subject_id = ?').run(id);
+      } else if (table === 'sections') {
+        await db.prepare(
+          `DELETE FROM notifications
+           WHERE related_session_id IN (SELECT id FROM attendance_sessions WHERE section_id = ?)`
+        ).run(id);
+        await db.prepare(
+          `DELETE FROM attendance_records
+           WHERE session_id IN (SELECT id FROM attendance_sessions WHERE section_id = ?)`
+        ).run(id);
+        await db.prepare('DELETE FROM attendance_sessions WHERE section_id = ?').run(id);
+        await db.prepare('DELETE FROM faculty_assignments WHERE section_id = ?').run(id);
+        await db.prepare('DELETE FROM student_enrollments WHERE section_id = ?').run(id);
+        const sectionStudents = await db
+          .prepare('SELECT s.id, s.profile_id FROM students s WHERE s.section_id = ?')
+          .all(id) as Array<{ id: number; profile_id: number }>;
+        for (const student of sectionStudents) {
+          await db.prepare('DELETE FROM notifications WHERE recipient_profile_id = ?').run(student.profile_id);
+          await db.prepare('DELETE FROM attendance_records WHERE student_id = ?').run(student.id);
+          await db.prepare('DELETE FROM face_verification_records WHERE student_id = ?').run(student.id);
+          await db.prepare('DELETE FROM audit_logs WHERE actor_profile_id = ?').run(student.profile_id);
+          await db.prepare('DELETE FROM students WHERE id = ?').run(student.id);
+          await db.prepare('DELETE FROM profiles WHERE id = ?').run(student.profile_id);
+        }
+      } else if (table === 'semesters') {
+        await db.prepare(
+          `DELETE FROM notifications WHERE related_session_id IN
+           (SELECT id FROM attendance_sessions WHERE subject_id IN (SELECT id FROM subjects WHERE semester_id = ?)
+             OR section_id IN (SELECT id FROM sections WHERE semester_id = ?))`
+        ).run(id, id);
+        await db.prepare(
+          `DELETE FROM attendance_records WHERE session_id IN
+           (SELECT id FROM attendance_sessions WHERE subject_id IN (SELECT id FROM subjects WHERE semester_id = ?)
+             OR section_id IN (SELECT id FROM sections WHERE semester_id = ?))`
+        ).run(id, id);
+        await db.prepare(
+          `DELETE FROM attendance_sessions WHERE subject_id IN (SELECT id FROM subjects WHERE semester_id = ?)
+           OR section_id IN (SELECT id FROM sections WHERE semester_id = ?)`
+        ).run(id, id);
+        await db.prepare(
+          `DELETE FROM faculty_assignments WHERE subject_id IN (SELECT id FROM subjects WHERE semester_id = ?)
+           OR section_id IN (SELECT id FROM sections WHERE semester_id = ?)`
+        ).run(id, id);
+        await db.prepare('DELETE FROM student_enrollments WHERE subject_id IN (SELECT id FROM subjects WHERE semester_id = ?)').run(id);
+        await db.prepare('DELETE FROM student_enrollments WHERE section_id IN (SELECT id FROM sections WHERE semester_id = ?)').run(id);
+        const semesterStudents = await db.prepare('SELECT id, profile_id FROM students WHERE semester_id = ?').all(id) as Array<{ id: number; profile_id: number }>;
+        for (const student of semesterStudents) {
+          await db.prepare('DELETE FROM notifications WHERE recipient_profile_id = ?').run(student.profile_id);
+          await db.prepare('DELETE FROM attendance_records WHERE student_id = ?').run(student.id);
+          await db.prepare('DELETE FROM face_verification_records WHERE student_id = ?').run(student.id);
+          await db.prepare('DELETE FROM audit_logs WHERE actor_profile_id = ?').run(student.profile_id);
+          await db.prepare('DELETE FROM students WHERE id = ?').run(student.id);
+          await db.prepare('DELETE FROM profiles WHERE id = ?').run(student.profile_id);
+        }
+        await db.prepare('DELETE FROM subjects WHERE semester_id = ?').run(id);
+        await db.prepare('DELETE FROM sections WHERE semester_id = ?').run(id);
+      } else if (table === 'academic_sessions') {
+        await db.prepare(
+          `DELETE FROM notifications
+           WHERE related_session_id IN (SELECT id FROM attendance_sessions WHERE academic_session_id = ?)`
+        ).run(id);
+        await db.prepare(
+          `DELETE FROM attendance_records
+           WHERE session_id IN (SELECT id FROM attendance_sessions WHERE academic_session_id = ?)`
+        ).run(id);
+        await db.prepare('DELETE FROM attendance_sessions WHERE academic_session_id = ?').run(id);
+        await db.prepare('DELETE FROM faculty_assignments WHERE academic_session_id = ?').run(id);
+        await db.prepare('DELETE FROM student_enrollments WHERE academic_session_id = ?').run(id);
+      } else if (table === 'classrooms') {
+        await db.prepare(
+          `DELETE FROM notifications
+           WHERE related_session_id IN (SELECT id FROM attendance_sessions WHERE classroom_id = ?)`
+        ).run(id);
+        await db.prepare(
+          `DELETE FROM attendance_records
+           WHERE session_id IN (SELECT id FROM attendance_sessions WHERE classroom_id = ?)`
+        ).run(id);
+        await db.prepare('DELETE FROM attendance_sessions WHERE classroom_id = ?').run(id);
+        await db.prepare('DELETE FROM faculty_assignments WHERE classroom_id = ?').run(id);
+      }
       await db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
       await writeAuditLog({
         actorProfileId: req.authUser!.id,
@@ -69,15 +204,10 @@ async function deleteAdminRecord(
     })();
     res.json({ success: true });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : '';
-    if (message.includes('FOREIGN KEY constraint failed')) {
-      res.status(409).json({
-        error: `Cannot delete this ${entityType.toLowerCase()} while other records depend on it. Remove dependent records first.`,
-      });
-      return;
-    }
     console.error(`Failed to delete ${entityType}:`, err);
-    res.status(500).json({ error: `Failed to delete ${entityType.toLowerCase()}.` });
+    res.status(500).json({
+      error: `Could not delete ${entityType.toLowerCase()}.`,
+    });
   }
 }
 
@@ -272,8 +402,8 @@ adminRouter.post('/students', async (req: AuthRequest, res) => {
       const acadId = activeAcad?.id ?? 1;
 
       const subjects = await db
-        .prepare('SELECT id FROM subjects WHERE department_id = ? AND semester_id = ?')
-        .all(Number(departmentId), Number(semesterId)) as Array<{ id: number }>;
+        .prepare('SELECT id FROM subjects WHERE department_id = ? AND semester_id = ? AND section_id = ?')
+        .all(Number(departmentId), Number(semesterId), Number(sectionId)) as Array<{ id: number }>;
 
       const enrollStmt = db.prepare(
         `INSERT OR IGNORE INTO student_enrollments (student_id, subject_id, section_id, academic_session_id)
@@ -399,6 +529,31 @@ adminRouter.patch('/students/:id', async (req: AuthRequest, res) => {
          SET student_code = ?, roll_number = ?, reg_number = ?, department_id = ?, semester_id = ?, section_id = ?
          WHERE id = ?`
       ).run(studentCode, rollNumber, regNumber, departmentId, semesterId, sectionId, studentId);
+
+      const activeAcad = await db
+        .prepare('SELECT id FROM academic_sessions WHERE is_current = 1 LIMIT 1')
+        .get() as { id: number } | undefined;
+      const academicSessionId = activeAcad?.id ?? 1;
+
+      await db.prepare(
+        'DELETE FROM student_enrollments WHERE student_id = ? AND academic_session_id = ?'
+      ).run(studentId, academicSessionId);
+
+      const subjects = await db
+        .prepare(
+          `SELECT id FROM subjects
+           WHERE department_id = ? AND semester_id = ? AND section_id = ?`
+        )
+        .all(departmentId, semesterId, sectionId) as Array<{ id: number }>;
+      const enroll = db.prepare(
+        `INSERT OR IGNORE INTO student_enrollments
+         (student_id, subject_id, section_id, academic_session_id)
+         VALUES (?, ?, ?, ?)`
+      );
+      for (const sub of subjects) {
+        await enroll.run(studentId, sub.id, sectionId, academicSessionId);
+      }
+
       await writeAuditLog({
         actorProfileId: req.authUser!.id,
         action: 'STUDENT_UPDATED',
@@ -434,36 +589,23 @@ adminRouter.delete('/students/:id', async (req: AuthRequest, res) => {
   }
   try {
     await db.transaction(async () => {
-      const profileReferences = (
-        await db
-          .prepare(
-            `SELECT
-               (SELECT COUNT(*) FROM audit_logs WHERE actor_profile_id = ?) +
-               (SELECT COUNT(*) FROM attendance_records WHERE verified_by_profile_id = ?) +
-               (SELECT COUNT(*) FROM face_verification_records WHERE reviewed_by_profile_id = ?) +
-               (SELECT COUNT(*) FROM system_settings WHERE updated_by = ?) AS count`
-          )
-          .get(student.profile_id, student.profile_id, student.profile_id, student.profile_id) as { count: number }
-   ).count;
-      if (profileReferences > 0) {
-        throw new Error('PROFILE_HAS_HISTORY');
-      }
+      await db.prepare('DELETE FROM notifications WHERE recipient_profile_id = ?').run(student.profile_id);
+      await db.prepare('DELETE FROM attendance_records WHERE student_id = ?').run(studentId);
+      await db.prepare('DELETE FROM attendance_records WHERE verified_by_profile_id = ?').run(student.profile_id);
+      await db.prepare('DELETE FROM face_verification_records WHERE student_id = ?').run(studentId);
+      await db.prepare('DELETE FROM student_enrollments WHERE student_id = ?').run(studentId);
+      await db.prepare('DELETE FROM audit_logs WHERE actor_profile_id = ?').run(student.profile_id);
+      await db.prepare('DELETE FROM students WHERE id = ?').run(studentId);
       await db.prepare('DELETE FROM profiles WHERE id = ?').run(student.profile_id);
-      await writeAuditLog({
-        actorProfileId: req.authUser!.id,
-        action: 'STUDENT_DELETED',
-        entityType: 'students',
-        entityId: studentId,
-      });
     })();
+    await writeAuditLog({
+      actorProfileId: req.authUser!.id,
+      action: 'STUDENT_DELETED',
+      entityType: 'students',
+      entityId: studentId,
+    });
     res.json({ success: true, message: 'Student account and its attendance/biometric records were deleted.' });
   } catch (err: unknown) {
-    if (err instanceof Error && err.message === 'PROFILE_HAS_HISTORY') {
-      res.status(409).json({
-        error: 'This student is referenced by audit or review history and cannot be permanently deleted. Deactivate the account to preserve that history.',
-      });
-      return;
-    }
     console.error('Failed to delete student:', err);
     res.status(500).json({ error: 'Failed to delete student.' });
   }
@@ -673,40 +815,38 @@ adminRouter.delete('/faculty/:id', async (req: AuthRequest, res) => {
 
   let removedAssignments = 0;
   await db.transaction(async () => {
+    await db.prepare('DELETE FROM notifications WHERE recipient_profile_id = ?').run(faculty.profile_id);
+    await db.prepare('DELETE FROM face_verification_records WHERE reviewed_by_profile_id = ?').run(faculty.profile_id);
+    await db.prepare('DELETE FROM attendance_records WHERE verified_by_profile_id = ?').run(faculty.profile_id);
+    await db.prepare('DELETE FROM face_verification_records WHERE reviewed_by_profile_id = ?').run(faculty.profile_id);
+    await db.prepare('DELETE FROM attendance_records WHERE verified_by_profile_id = ?').run(faculty.profile_id);
     await db.prepare(
-      `UPDATE attendance_sessions
-       SET status = 'ended', ended_at = datetime('now')
-       WHERE faculty_id = ? AND status = 'active'`
+      `DELETE FROM attendance_records
+       WHERE session_id IN (SELECT id FROM attendance_sessions WHERE faculty_id = ?)`
     ).run(facultyId);
+    await db.prepare('DELETE FROM attendance_sessions WHERE faculty_id = ?').run(facultyId);
     const deleteResult = await db
       .prepare('DELETE FROM faculty_assignments WHERE faculty_id = ?')
       .run(facultyId);
     removedAssignments = deleteResult.changes;
-    await db.prepare(
-      `UPDATE profiles SET is_active = 0, updated_at = datetime('now') WHERE id = ?`
-    ).run(faculty.profile_id);
-    await writeAuditLog({
-      actorProfileId: req.authUser!.id,
-      action: 'FACULTY_REMOVED_FROM_ALL_SECTIONS',
-      entityType: 'faculty',
-      entityId: facultyId,
-      newValue: { removedAssignments, endedSessions: activeSessions.length },
-    });
+    await db.prepare('DELETE FROM audit_logs WHERE actor_profile_id = ?').run(faculty.profile_id);
+    await db.prepare('DELETE FROM faculty WHERE id = ?').run(facultyId);
+    await db.prepare('DELETE FROM profiles WHERE id = ?').run(faculty.profile_id);
   })();
 
-  const recipients = [faculty.profile_id, req.authUser!.id, ...studentProfiles.map((p) => p.id)];
-  for (const session of activeSessions) {
-    broadcastToProfiles(recipients, {
-      type: 'session:ended',
-      payload: { sessionId: session.id },
-    });
-  }
+  await writeAuditLog({
+    actorProfileId: req.authUser!.id,
+    action: 'FACULTY_DELETED',
+    entityType: 'faculty',
+    entityId: facultyId,
+    newValue: { removedAssignments, deletedSessions: activeSessions.length },
+  });
 
   res.json({
     success: true,
     removedAssignments,
-    endedSessions: activeSessions.length,
-    message: 'Faculty account deactivated and removed from all sections. Historical attendance was preserved.',
+    deletedSessions: activeSessions.length,
+    message: 'Faculty account and all assigned section data were deleted.',
   });
 });
 
@@ -723,36 +863,17 @@ adminRouter.delete('/faculty/:id/permanent', async (req: AuthRequest, res) => {
     res.status(404).json({ error: 'Faculty not found.' });
     return;
   }
-  const sessionCount = (
-    await db.prepare('SELECT COUNT(*) AS count FROM attendance_sessions WHERE faculty_id = ?').get(facultyId) as {
-      count: number;
-    }
-  ).count;
-  if (sessionCount > 0) {
-    res.status(409).json({
-      error: 'This faculty member has attendance-session history. Use the deactivate action to preserve that history.',
-    });
-    return;
-  }
-  const profileReferences = (
-    await db
-      .prepare(
-        `SELECT
-           (SELECT COUNT(*) FROM audit_logs WHERE actor_profile_id = ?) +
-           (SELECT COUNT(*) FROM attendance_records WHERE verified_by_profile_id = ?) +
-           (SELECT COUNT(*) FROM face_verification_records WHERE reviewed_by_profile_id = ?) +
-           (SELECT COUNT(*) FROM system_settings WHERE updated_by = ?) AS count`
-      )
-      .get(faculty.profile_id, faculty.profile_id, faculty.profile_id, faculty.profile_id) as { count: number }
-  ).count;
-  if (profileReferences > 0) {
-    res.status(409).json({
-      error: 'This faculty account is referenced by audit or review history. Deactivate it instead to preserve that history.',
-    });
-    return;
-  }
   try {
     await db.transaction(async () => {
+      await db.prepare('DELETE FROM notifications WHERE recipient_profile_id = ?').run(faculty.profile_id);
+      await db.prepare(
+        `DELETE FROM attendance_records
+         WHERE session_id IN (SELECT id FROM attendance_sessions WHERE faculty_id = ?)`
+      ).run(facultyId);
+      await db.prepare('DELETE FROM attendance_sessions WHERE faculty_id = ?').run(facultyId);
+      await db.prepare('DELETE FROM faculty_assignments WHERE faculty_id = ?').run(facultyId);
+      await db.prepare('DELETE FROM audit_logs WHERE actor_profile_id = ?').run(faculty.profile_id);
+      await db.prepare('DELETE FROM faculty WHERE id = ?').run(facultyId);
       await db.prepare('DELETE FROM profiles WHERE id = ?').run(faculty.profile_id);
       await writeAuditLog({
         actorProfileId: req.authUser!.id,
@@ -791,6 +912,20 @@ adminRouter.post('/faculty-assignments', async (req: AuthRequest, res) => {
         String(endTime || '10:00'),
         acad?.id ?? 1
       );
+
+    const academicSessionId = acad?.id ?? 1;
+    const students = await db
+      .prepare('SELECT id FROM students WHERE section_id = ?')
+      .all(Number(sectionId)) as Array<{ id: number }>;
+    const enroll = db.prepare(
+      `INSERT OR IGNORE INTO student_enrollments
+       (student_id, subject_id, section_id, academic_session_id)
+       VALUES (?, ?, ?, ?)`
+    );
+    for (const student of students) {
+      await enroll.run(student.id, Number(subjectId), Number(sectionId), academicSessionId);
+    }
+
     await writeAuditLog({
       actorProfileId: req.authUser!.id,
       action: 'FACULTY_ASSIGNED',
@@ -832,7 +967,14 @@ adminRouter.get('/academics', async (_req, res) => {
     .all();
   const subjects = await db
     .prepare(
-      `SELECT sub.*, d.code AS departmentCode, sem.name AS semesterName
+      `SELECT sub.*, d.code AS departmentCode, sem.name AS semesterName,
+              (SELECT se.section_id FROM student_enrollments se
+               WHERE se.subject_id = sub.id
+               ORDER BY se.id ASC LIMIT 1) AS section_id,
+              (SELECT sec.name FROM student_enrollments se
+               JOIN sections sec ON sec.id = se.section_id
+               WHERE se.subject_id = sub.id
+               ORDER BY se.id ASC LIMIT 1) AS sectionName
        FROM subjects sub
        JOIN departments d ON d.id = sub.department_id
        JOIN semesters sem ON sem.id = sub.semester_id
@@ -996,28 +1138,35 @@ adminRouter.post('/sections', async (req: AuthRequest, res) => {
 });
 
 adminRouter.post('/subjects', async (req: AuthRequest, res) => {
-  const { code, name, subjectType, departmentId, semesterId, credits } = req.body as Record<string, string | number>;
-  if (!code || !name || !departmentId || !semesterId) {
-    res.status(400).json({ error: 'Subject code, name, department, and semester are required' });
+  const { code, name, subjectType, departmentId, semesterId, sectionId, credits } = req.body as Record<string, string | number>;
+  if (!code || !name || !departmentId || !semesterId || !sectionId) {
+    res.status(400).json({ error: 'Subject code, name, department, semester, and section are required' });
+    return;
+  }
+  const matchingSection = await db
+    .prepare('SELECT id FROM sections WHERE id = ? AND department_id = ? AND semester_id = ?')
+    .get(Number(sectionId), Number(departmentId), Number(semesterId));
+  if (!matchingSection) {
+    res.status(400).json({ error: 'The selected section must belong to the chosen department and semester.' });
     return;
   }
   const type = subjectType === 'LAB' ? 'LAB' : 'THEORY';
   try {
     const r = await db
-      .prepare('INSERT INTO subjects (code, name, subject_type, department_id, semester_id, credits) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(String(code).trim().toUpperCase(), String(name).trim(), type, Number(departmentId), Number(semesterId), Number(credits || 3));
+      .prepare('INSERT INTO subjects (code, name, subject_type, department_id, semester_id, section_id, credits) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(String(code).trim().toUpperCase(), String(name).trim(), type, Number(departmentId), Number(semesterId), Number(sectionId), Number(credits || 3));
     const subId = Number(r.lastInsertRowid);
 
-  // Enroll existing students of that department & semester
+    // Enroll only students assigned to the selected section
     const acad = await db.prepare('SELECT id FROM academic_sessions WHERE is_current = 1 LIMIT 1').get() as { id: number } | undefined;
     const students = await db
-      .prepare('SELECT id, section_id FROM students WHERE department_id = ? AND semester_id = ?')
-      .all(Number(departmentId), Number(semesterId)) as Array<{ id: number; section_id: number }>;
+      .prepare('SELECT id FROM students WHERE department_id = ? AND semester_id = ? AND section_id = ?')
+      .all(Number(departmentId), Number(semesterId), Number(sectionId)) as Array<{ id: number }>;
     const enroll = db.prepare(
       'INSERT OR IGNORE INTO student_enrollments (student_id, subject_id, section_id, academic_session_id) VALUES (?, ?, ?, ?)'
     );
     for (const st of students) {
-      await enroll.run(st.id, subId, st.section_id, acad?.id ?? 1);
+      await enroll.run(st.id, subId, Number(sectionId), acad?.id ?? 1);
     }
 
     await writeAuditLog({ actorProfileId: req.authUser!.id, action: 'SUBJECT_CREATED', entityType: 'subjects', entityId: subId, newValue: req.body });
@@ -1281,6 +1430,7 @@ adminRouter.patch('/subjects/:id', async (req: AuthRequest, res) => {
   const subjectType = body.subjectType === undefined ? subject.subject_type : String(body.subjectType);
   const departmentId = body.departmentId === undefined ? subject.department_id : positiveId(body.departmentId);
   const semesterId = body.semesterId === undefined ? subject.semester_id : positiveId(body.semesterId);
+  const sectionId = body.sectionId === undefined ? null : positiveId(body.sectionId);
   const credits = body.credits === undefined ? subject.credits : Number(body.credits);
   if (!code || !name || !['THEORY', 'LAB'].includes(subjectType) || !departmentId || !semesterId ||
       !Number.isInteger(credits) || credits < 1 || credits > 12) {
@@ -1294,29 +1444,43 @@ adminRouter.patch('/subjects/:id', async (req: AuthRequest, res) => {
     res.status(400).json({ error: 'Select an existing department and semester.' });
     return;
   }
-  if (departmentId !== subject.department_id || semesterId !== subject.semester_id) {
-    const references = (
-      await db
-        .prepare(
-          `SELECT
-             (SELECT COUNT(*) FROM student_enrollments WHERE subject_id = ?) +
-             (SELECT COUNT(*) FROM faculty_assignments WHERE subject_id = ?) +
-             (SELECT COUNT(*) FROM attendance_sessions WHERE subject_id = ?) AS count`
-        )
-        .get(id, id,id) as { count: number }
-    ).count;
-    if (references > 0) {
-      res.status(409).json({
-        error: 'Department or semester cannot be changed while enrollments, assignments, or attendance history use this subject.',
-});
+  if (sectionId) {
+    const matchingSection = await db
+      .prepare('SELECT id FROM sections WHERE id = ? AND department_id = ? AND semester_id = ?')
+      .get(sectionId, departmentId, semesterId);
+    if (!matchingSection) {
+      res.status(400).json({ error: 'The selected section must belong to the chosen department and semester.' });
       return;
     }
   }
   try {
-    await db.prepare(
-      `UPDATE subjects SET code = ?, name = ?, subject_type = ?, department_id = ?, semester_id = ?, credits = ?
-       WHERE id = ?`
-    ).run(code, name, subjectType, departmentId, semesterId, credits, id);
+    await db.transaction(async () => {
+      await db.prepare(
+        `UPDATE subjects SET code = ?, name = ?, subject_type = ?, department_id = ?, semester_id = ?, section_id = ?, credits = ?
+         WHERE id = ?`
+      ).run(code, name, subjectType, departmentId, semesterId, sectionId, credits, id);
+
+      if (sectionId) {
+        const activeAcad = await db
+          .prepare('SELECT id FROM academic_sessions WHERE is_current = 1 LIMIT 1')
+          .get() as { id: number } | undefined;
+        const academicSessionId = activeAcad?.id ?? 1;
+        await db.prepare(
+          'DELETE FROM student_enrollments WHERE subject_id = ? AND academic_session_id = ?'
+        ).run(id, academicSessionId);
+        const students = await db
+          .prepare('SELECT id FROM students WHERE department_id = ? AND semester_id = ? AND section_id = ?')
+          .all(departmentId, semesterId, sectionId) as Array<{ id: number }>;
+        const enroll = db.prepare(
+          `INSERT OR IGNORE INTO student_enrollments
+           (student_id, subject_id, section_id, academic_session_id)
+           VALUES (?, ?, ?, ?)`
+        );
+        for (const student of students) {
+          await enroll.run(student.id, id, sectionId, academicSessionId);
+        }
+      }
+    });
     await writeAuditLog({
       actorProfileId: req.authUser!.id,
       action: 'SUBJECT_UPDATED',
@@ -1388,6 +1552,19 @@ adminRouter.patch('/faculty-assignments/:id', async (req: AuthRequest, res) => {
            start_time = ?, end_time = ?, academic_session_id = ?
        WHERE id = ?`
     ).run(facultyId, subjectId, sectionId, classroomId, dayOfWeek, startTime, endTime, academicSessionId, id);
+
+    const students = await db
+      .prepare('SELECT id FROM students WHERE section_id = ?')
+      .all(sectionId) as Array<{ id: number }>;
+    const enroll = db.prepare(
+      `INSERT OR IGNORE INTO student_enrollments
+       (student_id, subject_id, section_id, academic_session_id)
+       VALUES (?, ?, ?, ?)`
+    );
+    for (const student of students) {
+      await enroll.run(student.id, subjectId, sectionId, academicSessionId);
+    }
+
     await writeAuditLog({
       actorProfileId: req.authUser!.id,
       action: 'FACULTY_ASSIGNMENT_UPDATED',

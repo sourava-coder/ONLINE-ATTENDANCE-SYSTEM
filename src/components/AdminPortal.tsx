@@ -159,6 +159,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
           { key: 'subjectType', label: 'Subject type', type: 'select', required: true, options: [{ value: 'THEORY', label: 'Theory' }, { value: 'LAB', label: 'Lab' }] },
           { key: 'departmentId', label: 'Department', type: 'select', required: true, options: departmentOptions },
           { key: 'semesterId', label: 'Semester', type: 'select', required: true, options: semesterOptions },
+          { key: 'sectionId', label: 'Section', type: 'select', required: true, options: sectionOptions },
           { key: 'credits', label: 'Credits', type: 'number', required: true },
         ];
       case 'classrooms':
@@ -252,6 +253,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
     subjectType: 'THEORY',
     departmentId: '',
     semesterId: '',
+    sectionId: '',
     credits: '3',
   });
   const [roomForm, setRoomForm] = useState({
@@ -316,6 +318,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
         subjectType: asText(record.subject_type),
         departmentId: asText(record.department_id),
         semesterId: asText(record.semester_id),
+        sectionId: asText(record.section_id),
         credits: asText(record.credits),
       },
       classrooms: {
@@ -373,11 +376,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
     id: number,
     label: string,
   ) => {
-    const warning =
-      entity === 'students'
-        ? ' This also permanently removes the student’s attendance, enrollment, and biometric data.'
-        : ' If linked records prevent a safe deletion, the server will refuse and explain what must be handled first.';
-    if (!window.confirm(`Permanently delete ${label}?${warning}`)) return;
+    if (!window.confirm(`Permanently delete ${label}? This will also remove directly linked data.`)) return;
     try {
       await apiFetch(`/api/admin/${entity}/${id}`, { method: 'DELETE' });
       setEditingRecord(null);
@@ -389,9 +388,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
   };
 
   const handlePermanentDeleteFaculty = async (faculty: any) => {
-    if (!window.confirm(
-      `Permanently delete ${faculty.fullName} and their account? This is only allowed when attendance and audit history do not reference the account. Otherwise use Deactivate to preserve history.`,
-    )) {
+    if (!window.confirm(`Permanently delete ${faculty.fullName} and all assigned data?`)) {
       return;
     }
     try {
@@ -731,11 +728,12 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
           ...subjectForm,
           departmentId: Number(subjectForm.departmentId),
           semesterId: Number(subjectForm.semesterId),
+          sectionId: Number(subjectForm.sectionId),
           credits: Number(subjectForm.credits),
         }),
       });
-      setSubjectForm((p) => ({ ...p, code: '', name: '' }));
-      notify('ok', 'Subject created and enrolled for department semester students.');
+      setSubjectForm((p) => ({ ...p, code: '', name: '', sectionId: '' }));
+      notify('ok', 'Subject created and enrolled only for students in the selected section.');
       loadAll();
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Failed to add subject');
@@ -1387,7 +1385,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
                             type="button"
                             onClick={() => handlePermanentDeleteFaculty(f)}
                             aria-label={`Permanently delete ${f.fullName}`}
-                            title="Delete permanently (only if history allows)"
+                           title="Delete permanently"
                             className="p-1.5 rounded-lg text-[#D62839] hover:bg-[#FFF0F2] cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1555,6 +1553,26 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
                         {availableSemesters.map((semester: any) => <option key={semester.id} value={semester.id}>{semester.name} · {semester.academicSessionName}</option>)}
                       </select>
                     </div>
+                    <div>
+                      <label htmlFor="subject-section" className="block text-xs font-bold text-[#12365A] mb-1">Section <span className="text-[#D62839]">*</span></label>
+                      <select
+                        id="subject-section"
+                        required
+                        value={subjectForm.sectionId}
+                        onChange={(e) => setSubjectForm({ ...subjectForm, sectionId: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-xs text-[#12365A]"
+                      >
+                        <option value="">Select a section</option>
+                        {(academics.sections ?? [])
+                          .filter((section: any) =>
+                            String(section.department_id) === String(subjectForm.departmentId) &&
+                            String(section.semester_id) === String(subjectForm.semesterId)
+                          )
+                          .map((section: any) => (
+                            <option key={section.id} value={section.id}>{section.name} — {section.year_label}</option>
+                          ))}
+                      </select>
+                    </div>
                   </div>
                   <button
                     type="submit"
@@ -1653,7 +1671,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
                       </div>
                       <p className="font-bold text-[#12365A] mt-1">{s.name}</p>
                       <p className="text-[11px] text-[#71859B]">
-                        {s.departmentCode} · {s.semesterName}
+                        {s.departmentCode} · {s.semesterName} · Section {s.sectionName || 'Not assigned'}
                       </p>
                       <div className="mt-2 flex justify-end gap-1">
                         <button

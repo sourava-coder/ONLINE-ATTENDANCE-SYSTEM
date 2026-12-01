@@ -76,6 +76,9 @@ studentRouter.get('/dashboard', async (req: AuthRequest, res) => {
        FROM student_enrollments se
        JOIN subjects sub ON sub.id = se.subject_id
        WHERE se.student_id = ?
+         AND se.section_id = (
+           SELECT s.section_id FROM students s WHERE s.id = se.student_id
+         )
        ORDER BY se.id ASC`
     )
     .all(user.studentId) as Array<{
@@ -147,7 +150,8 @@ studentRouter.get('/dashboard', async (req: AuthRequest, res) => {
        JOIN faculty f ON f.id = sess.faculty_id
        JOIN profiles fp ON fp.id = f.profile_id
        JOIN classrooms c ON c.id = sess.classroom_id
-       WHERE se.student_id = ? AND sess.status = 'active'
+       JOIN students st ON st.id = se.student_id
+       WHERE se.student_id = ? AND st.section_id = se.section_id AND sess.status = 'active'
        ORDER BY sess.started_at DESC`
     )
     .all(user.studentId) as Array<Omit<ActiveSessionBanner, 'alreadyMarked'> & { alreadyMarked: number }>;
@@ -301,10 +305,11 @@ studentRouter.post('/attendance/submit', async (req: AuthRequest, res) => {
     .prepare(
       `SELECT sess.*, c.latitude AS room_lat, c.longitude AS room_lng, c.radius_meters,
               c.name AS classroom_name, sub.code AS subject_code, sub.name AS subject_name,
-              f.profile_id AS faculty_profile_id
+              sess_section.name AS session_section_name, f.profile_id AS faculty_profile_id
        FROM attendance_sessions sess
        JOIN classrooms c ON c.id = sess.classroom_id
        JOIN subjects sub ON sub.id = sess.subject_id
+       JOIN sections sess_section ON sess_section.id = sess.section_id
        JOIN faculty f ON f.id = sess.faculty_id
        WHERE sess.id = ?`
     )
@@ -313,6 +318,7 @@ studentRouter.post('/attendance/submit', async (req: AuthRequest, res) => {
         id: number;
         subject_id: number;
         section_id: number;
+        academic_session_id: number;
         status: string;
         current_qr_nonce: string;
         current_qr_token: string;
@@ -324,6 +330,7 @@ studentRouter.post('/attendance/submit', async (req: AuthRequest, res) => {
         classroom_name: string;
         subject_code: string;
         subject_name: string;
+        session_section_name: string;
         faculty_profile_id: number;
       }
     | undefined;
@@ -336,14 +343,44 @@ studentRouter.post('/attendance/submit', async (req: AuthRequest, res) => {
   // Verify student is enrolled in this subject & section
   const enrollment = await db
     .prepare(
-      `SELECT id FROM student_enrollments
-       WHERE student_id = ? AND subject_id = ? AND section_id = ?`
+      `SELECT se.id FROM student_enrollments se
+       WHERE se.student_id = ? AND se.subject_id = ? AND se.section_id = ?
+         AND se.academic_session_id = ?`
     )
-    .get(user.studentId, session.subject_id, session.section_id);
+    .get(
+      user.studentId,
+      session.subject_id,
+      session.section_id,
+      session.academic_session_id
+    );
 
   if (!enrollment) {
-    res.status(403).json({ error: 'You are not enrolled in this subject/section.' });
-return;
+    const wrongSectionEnrollment = await db
+      .prepare(
+        `SELECT sec.name AS sectionName
+         FROM student_enrollments se
+         JOIN sections sec ON sec.id = se.section_id
+         WHERE se.student_id = ? AND se.subject_id = ?
+           AND se.academic_session_id = ?
+         LIMIT 1`
+      )
+      .get(
+        user.studentId,
+        session.subject_id,
+        session.academic_session_id
+      ) as { sectionName: string } | undefined;
+
+    if (wrongSectionEnrollment) {
+      res.status(403).json({
+        error: `Attendance not recorded: this attendance is for Section ${session.session_section_name}, but you belong to Section ${wrongSectionEnrollment.sectionName}.`,
+      });
+      return;
+    }
+
+    res.status(403).json({
+      error: 'Attendance not recorded: you are not enrolled in this subject and section.',
+    });
+    return;
   }
 
   // Check duplicate early

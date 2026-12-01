@@ -314,6 +314,7 @@ export function initializeSchema(): void {
       subject_type TEXT NOT NULL DEFAULT 'THEORY' CHECK(subject_type IN ('THEORY', 'LAB')),
       department_id INTEGER NOT NULL REFERENCES departments(id),
       semester_id INTEGER NOT NULL REFERENCES semesters(id),
+      section_id INTEGER REFERENCES sections(id),
       credits INTEGER NOT NULL DEFAULT 3,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -518,6 +519,10 @@ export function initializeSchema(): void {
   const profileCols = sqliteDb!.prepare(`PRAGMA table_info(profiles)`).all() as Array<{ name: string }>;
   if (!profileCols.some((c) => c.name === 'gender')) {
     sqliteDb!.exec(`ALTER TABLE profiles ADD COLUMN gender TEXT`);
+  }
+  const subjectCols = sqliteDb!.prepare(`PRAGMA table_info(subjects)`).all() as Array<{ name: string }>;
+  if (!subjectCols.some((c) => c.name === 'section_id')) {
+    sqliteDb!.exec(`ALTER TABLE subjects ADD COLUMN section_id INTEGER REFERENCES sections(id)`);
   }
 }
 

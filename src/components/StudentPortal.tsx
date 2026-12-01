@@ -52,6 +52,7 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
   const [scannerSessionId, setScannerSessionId] = useState<number | null>(null);
   const [scannerMode, setScannerMode] = useState<'qr' | 'session'>('qr');
   const [syncingAttendance, setSyncingAttendance] = useState(false);
+  const [attendanceSuccess, setAttendanceSuccess] = useState<string | null>(null);
   const promptedSessionsRef = useRef(new Set<number>());
   const pendingAttendanceSessions =
     dashboard?.activeSessions.filter((session) => !session.alreadyMarked) ?? [];
@@ -154,6 +155,12 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
     scannerSessionId,
   ]);
 
+  useEffect(() => {
+    if (!attendanceSuccess) return;
+    const timeout = window.setTimeout(() => setAttendanceSuccess(null), 3500);
+    return () => window.clearTimeout(timeout);
+  }, [attendanceSuccess]);
+
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     setProfileSaving(true);
@@ -242,6 +249,29 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
 
   return (
     <div className="min-h-screen bg-[#EAF7FF] pb-24 sm:pb-12">
+      {attendanceSuccess && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Attendance successful"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#12365A]/40 px-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-sm rounded-3xl border border-[#A7F3D0] bg-white p-6 text-center shadow-2xl">
+            <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-[#ECFDF5]">
+              <CheckCircle2 className="h-10 w-10 text-[#0E9F6E]" />
+            </div>
+            <h2 className="mt-4 text-xl font-extrabold text-[#12365A]">Attendance Successful</h2>
+            <p className="mt-1 text-sm text-[#71859B]">{attendanceSuccess}</p>
+            <button
+              type="button"
+              onClick={() => setAttendanceSuccess(null)}
+              className="mt-5 w-full rounded-xl bg-[#087CF0] px-4 py-3 text-sm font-extrabold text-white"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
       <PortalHeader
         user={dashboard?.profile || user}
         institutionName={dashboard?.settings.institution_name || 'College Attendance System'}
@@ -931,7 +961,8 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
         initialSessionId={scannerSessionId}
         gpsRadiusDefault={gpsRadius}
         onClose={() => setScannerOpen(false)}
-        onSuccess={(markedSessionId) => {
+        onSuccess={(markedSessionId, message) => {
+          setAttendanceSuccess(message || 'Attendance Successful');
           setScannerOpen(false);
           if (markedSessionId) {
             setDashboard((current) =>

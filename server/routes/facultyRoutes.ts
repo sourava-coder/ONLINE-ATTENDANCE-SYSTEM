@@ -228,9 +228,11 @@ facultyRouter.post('/sessions/start', async (req: AuthRequest, res) => {
   // Enforce faculty can ONLY manage their assigned classes
   const assignment = await db
     .prepare(
-      `SELECT fa.id, fa.academic_session_id, sub.code AS subjectCode, sub.name AS subjectName, c.name AS classroomName
+      `SELECT fa.id, fa.academic_session_id, sub.code AS subjectCode, sub.name AS subjectName,
+              sec.name AS sectionName, c.name AS classroomName
        FROM faculty_assignments fa
        JOIN subjects sub ON sub.id = fa.subject_id
+       JOIN sections sec ON sec.id = fa.section_id
        JOIN classrooms c ON c.id = ?
        WHERE fa.faculty_id = ? AND fa.subject_id = ? AND fa.section_id = ?`
     )
@@ -240,6 +242,7 @@ facultyRouter.post('/sessions/start', async (req: AuthRequest, res) => {
         academic_session_id: number;
         subjectCode: string;
         subjectName: string;
+        sectionName: string;
         classroomName: string;
       }
     | undefined;
@@ -305,8 +308,8 @@ facultyRouter.post('/sessions/start', async (req: AuthRequest, res) => {
     for (const st of enrolledStudents) {
       await insertNotif.run(
         st.profileId,
-        `Live Attendance Started: ${assignment.subjectCode}`,
-        `${user.fullName} started attendance for ${assignment.subjectName} in ${assignment.classroomName}. Tap to scan QR or enter the 4-digit code.`,
+        `Live Attendance Started: ${assignment.subjectCode} - ${assignment.sectionName}`,
+        `${user.fullName} started attendance for ${assignment.subjectName}, Section ${assignment.sectionName}, in ${assignment.classroomName}. Tap to scan QR or enter the 4-digit code.`,
         sessionId
       );
     }
@@ -321,6 +324,7 @@ facultyRouter.post('/sessions/start', async (req: AuthRequest, res) => {
         sessionId,
         subjectCode: assignment.subjectCode,
         subjectName: assignment.subjectName,
+        sectionName: assignment.sectionName,
         classroomName: assignment.classroomName,
         facultyName: user.fullName,
       },
