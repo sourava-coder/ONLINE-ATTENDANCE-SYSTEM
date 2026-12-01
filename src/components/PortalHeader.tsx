@@ -52,13 +52,13 @@ export function PortalHeader({
         <button
           type="button"
           onClick={onHome}
-          className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-white rounded-lg py-1 shrink-0"
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-white rounded-lg py-1"
           aria-label="Go to portal home"
         >
           <div className="w-9 h-9 rounded-full bg-white text-[#0066D9] flex items-center justify-center shadow-sm font-extrabold text-xs tracking-tight border-2 border-white/80 shrink-0">
             CAS
           </div>
-          <span className="font-bold text-base sm:text-lg tracking-tight whitespace-nowrap">
+          <span className="min-w-0 truncate font-bold text-base sm:text-lg tracking-tight">
             {institutionName}
           </span>
         </button>
