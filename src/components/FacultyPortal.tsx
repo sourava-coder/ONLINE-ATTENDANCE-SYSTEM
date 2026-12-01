@@ -234,7 +234,7 @@ export function FacultyPortal({ user, onLogout }: FacultyPortalProps) {
     <div className="min-h-screen bg-[#EAF7FF] pb-12">
       <PortalHeader
         user={data?.profile || user}
-        institutionName={data?.settings.institution_name || 'BEC Attendance'}
+        institutionName={data?.settings.institution_name || 'College Attendance System'}
         unreadCount={notifications.filter((n) => !n.isRead).length}
         notifications={notifications}
         onRefresh={loadDashboard}

@@ -12,10 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import {
-  captureVideoFrame,
-  extractFaceDescriptorFromImageData,
-} from '../lib/faceCapture';
+import { captureVideoFrame } from '../lib/cameraCapture';
 import type { ActiveSessionBanner } from '../shared/types';
 
 interface AttendanceScannerModalProps {
@@ -23,21 +20,17 @@ interface AttendanceScannerModalProps {
   mode: 'qr' | 'session';
   activeSessions: ActiveSessionBanner[];
   initialSessionId?: number | null;
-  faceEnrolled: boolean;
-  faceConsentGiven: boolean;
   gpsRadiusDefault: number;
   onClose: () => void;
   onSuccess: (sessionId?: number) => void;
-  onRequestEnroll: () => void;
 }
 
 type AttendanceOption = 'gps' | 'otp';
-type CameraMode = 'off' | 'qr' | 'face';
+type CameraMode = 'off' | 'qr' | 'selfie';
 type CameraFacingMode = 'user' | 'environment';
 type QrScanPayload = { sessionId: number; token: string };
 type AttendanceSubmit = (
   verificationOption: 'qr' | AttendanceOption,
-  descriptor?: number[],
   qrPayload?: QrScanPayload
 ) => Promise<void>;
 
@@ -46,12 +39,9 @@ export function AttendanceScannerModal({
   mode,
   activeSessions,
   initialSessionId,
-  faceEnrolled,
-  faceConsentGiven,
   gpsRadiusDefault,
   onClose,
   onSuccess,
-  onRequestEnroll,
 }: AttendanceScannerModalProps) {
   const [selectedSessionId, setSelectedSessionId] = useState(
     initialSessionId || activeSessions[0]?.sessionId || 0
@@ -59,7 +49,6 @@ export function AttendanceScannerModal({
   const [option, setOption] = useState<AttendanceOption>('gps');
   const [qrStage, setQrStage] = useState<'selfie' | 'scan'>('selfie');
   const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
-  const [selfieDescriptor, setSelfieDescriptor] = useState<number[] | null>(null);
   const [cameraMode, setCameraMode] = useState<CameraMode>('off');
   const [cameraFacingMode, setCameraFacingMode] = useState<CameraFacingMode>('environment');
   const [cameraStarting, setCameraStarting] = useState(false);
@@ -75,8 +64,6 @@ export function AttendanceScannerModal({
   const streamRef = useRef<MediaStream | null>(null);
   const submissionLockRef = useRef(false);
   const submitAttendanceRef = useRef<AttendanceSubmit | null>(null);
-  const selfieCaptureIdRef = useRef(0);
-  const selfieDescriptorPromiseRef = useRef<Promise<number[] | null> | null>(null);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -124,18 +111,15 @@ export function AttendanceScannerModal({
 
   useEffect(() => {
     if (!open) {
-      selfieCaptureIdRef.current += 1;
       stopCamera();
+      setSelfiePreview(null);
       return;
     }
 
-    selfieCaptureIdRef.current += 1;
     setSelectedSessionId(initialSessionId || activeSessions[0]?.sessionId || 0);
     setOption('gps');
     setQrStage('selfie');
     setSelfiePreview(null);
-    setSelfieDescriptor(null);
-    selfieDescriptorPromiseRef.current = null;
     setOtpCode('');
     setCoords(null);
     setGpsStatus('idle');
@@ -143,14 +127,14 @@ export function AttendanceScannerModal({
     setCameraError(null);
     setSubmitError(null);
     setSubmitSuccess(null);
-    if (mode === 'qr' && faceEnrolled && faceConsentGiven) {
-      void startCamera('face', 'user');
+    if (mode === 'qr') {
+      void startCamera('selfie', 'user');
     } else {
       stopCamera();
     }
 
     return stopCamera;
-  }, [open, mode, initialSessionId, faceEnrolled, faceConsentGiven, startCamera, stopCamera]);
+  }, [open, mode, initialSessionId, startCamera, stopCamera]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -185,36 +169,21 @@ export function AttendanceScannerModal({
       return;
     }
 
-    const captureId = ++selfieCaptureIdRef.current;
-    setSelfieDescriptor(null);
     setSelfiePreview(preview);
     setQrStage('scan');
     stopCamera();
     void startCamera('qr', 'environment');
-    const descriptorPromise = extractFaceDescriptorFromImageData(preview)
-      .then((capture) => capture?.descriptor ?? null)
-      .catch(() => null);
-    selfieDescriptorPromiseRef.current = descriptorPromise;
-    void descriptorPromise.then((descriptor) => {
-      if (selfieCaptureIdRef.current === captureId) {
-        setSelfieDescriptor(descriptor);
-      }
-    });
   };
 
   const retakeLiveSelfie = () => {
-    selfieCaptureIdRef.current += 1;
-    selfieDescriptorPromiseRef.current = null;
     setQrStage('selfie');
-    setSelfieDescriptor(null);
     setSelfiePreview(null);
     setCameraError(null);
-    void startCamera('face', 'user');
+    void startCamera('selfie', 'user');
   };
 
   const submitAttendance = async (
     verificationOption: 'qr' | AttendanceOption,
-    descriptor?: number[],
     qrPayload?: QrScanPayload
   ) => {
     if (submissionLockRef.current) return;
@@ -232,7 +201,6 @@ export function AttendanceScannerModal({
             verificationOption,
             sessionId: qrPayload?.sessionId ?? (selectedSessionId || undefined),
             qrToken: verificationOption === 'qr' ? qrPayload?.token : undefined,
-            faceDescriptor: verificationOption === 'qr' ? descriptor : undefined,
             otpCode: verificationOption === 'otp' ? otpCode.trim() : undefined,
             latitude: verificationOption === 'gps' ? coords?.lat ?? null : null,
             longitude: verificationOption === 'gps' ? coords?.lng ?? null : null,
@@ -275,7 +243,7 @@ export function AttendanceScannerModal({
         if (decoded?.data) {
           const match = decoded.data.match(/^BECQR:(\d+)\.[^.]+\.(\d+)\.([a-f\d]+)$/i);
           if (!match) {
-            setCameraError('That is not a live BEC attendance QR. Keep the classroom QR in view.');
+            setCameraError('That is not a live attendance QR. Keep the classroom QR in view.');
           } else {
             active = false;
             const qrPayload = { sessionId: Number(match[1]), token: decoded.data };
@@ -287,13 +255,7 @@ export function AttendanceScannerModal({
 
             const submit = submitAttendanceRef.current;
             if (submit) {
-              const captureId = selfieCaptureIdRef.current;
-              void (async () => {
-                const descriptor =
-                  selfieDescriptor ?? (await selfieDescriptorPromiseRef.current);
-                if (selfieCaptureIdRef.current !== captureId) return;
-                await submit('qr', descriptor ?? undefined, qrPayload);
-              })();
+              void submit('qr', qrPayload);
             } else {
               setSubmitError('Attendance verification is not ready. Please scan the QR again.');
             }
@@ -309,7 +271,7 @@ export function AttendanceScannerModal({
       active = false;
       cancelAnimationFrame(frameId);
     };
-  }, [cameraMode, qrStage, selfieDescriptor, stopCamera]);
+  }, [cameraMode, qrStage, stopCamera]);
 
   const scanGpsLocation = () => {
     setGpsError(null);
@@ -369,7 +331,7 @@ export function AttendanceScannerModal({
 
   if (!open) return null;
 
-  const activeFaceCamera = cameraMode === 'face';
+  const activeSelfieCamera = cameraMode === 'selfie';
   const activeQrCamera = cameraMode === 'qr';
   const targetSession = selectedSession || activeSessions.find((session) => !session.alreadyMarked);
 
@@ -378,7 +340,7 @@ export function AttendanceScannerModal({
       className="fixed inset-0 z-50 bg-[#12365A]/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label={mode === 'qr' ? 'Scan QR and verify face' : 'Location or PIN attendance'}
+      aria-label={mode === 'qr' ? 'Capture a selfie and scan QR' : 'Location or PIN attendance'}
     >
       <div className="w-full max-w-xl bg-white rounded-t-3xl sm:rounded-3xl border border-[#DCEEFF] shadow-2xl max-h-[92vh] overflow-y-auto">
         <div className="sticky top-0 z-10 bg-gradient-to-r from-[#0066D9] via-[#087CF0] to-[#19C9F4] text-white px-5 py-4 flex items-center justify-between">
@@ -386,8 +348,8 @@ export function AttendanceScannerModal({
             <h2 className="font-extrabold text-base">
               {mode === 'qr'
                 ? qrStage === 'selfie'
-                  ? 'BEC East · Live Selfie'
-                  : 'BEC Fast-Scan QR'
+                  ? 'Live Selfie'
+                  : 'Fast-Scan QR'
                 : 'Mark Attendance'}
             </h2>
             <p className="text-xs text-white/90">
@@ -442,25 +404,6 @@ export function AttendanceScannerModal({
                 </div>
               )}
 
-              {(!faceEnrolled || !faceConsentGiven) ? (
-                <div className="rounded-xl bg-[#FFFBEB] border border-[#F59E0B]/40 p-4 space-y-3">
-                  <p className="text-xs font-semibold text-[#92400E]">
-                    Face enrollment and consent are required for QR attendance. You can still mark attendance using the live-session location or PIN option.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      stopCamera();
-                      onClose();
-                      onRequestEnroll();
-                    }}
-                    className="px-3 py-2 rounded-lg bg-[#087CF0] text-white text-xs font-bold"
-                  >
-                    Go to face enrollment
-                  </button>
-                </div>
-              ) : (
-                <>
                   <div className="relative overflow-hidden rounded-2xl border-2 border-[#087CF0] bg-[#081327]">
                     {qrStage === 'selfie' && selfiePreview ? (
                       <img
@@ -468,12 +411,12 @@ export function AttendanceScannerModal({
                         alt="Captured live selfie preview"
                         className={`h-64 w-full object-contain ${cameraFacingMode === 'user' ? '-scale-x-100' : ''}`}
                       />
-                    ) : (activeFaceCamera && qrStage === 'selfie') || (activeQrCamera && qrStage === 'scan') ? (
+                    ) : (activeSelfieCamera && qrStage === 'selfie') || (activeQrCamera && qrStage === 'scan') ? (
                       <video
                         ref={videoRef}
                         playsInline
                         muted
-                        className={`h-64 w-full object-cover ${activeFaceCamera && cameraFacingMode === 'user' ? '-scale-x-100' : ''}`}
+                        className={`h-64 w-full object-cover ${activeSelfieCamera && cameraFacingMode === 'user' ? '-scale-x-100' : ''}`}
                       />
                     ) : (
                       <div className="grid h-64 place-items-center text-center text-sm text-white/80">
@@ -507,17 +450,17 @@ export function AttendanceScannerModal({
 
                   <p className="text-xs text-[#71859B]">
                     {qrStage === 'selfie'
-                      ? 'Tap Capture Live Selfie to take a photo. It will continue to the QR step without checking the photo.'
-                      : 'Use the rear camera to align the live classroom QR inside the frame. Face matching is checked when attendance is submitted.'}
+                      ? 'Capture a selfie photo to continue. The photo is not used for verification; the classroom QR verifies attendance.'
+                      : 'Use the rear camera to scan the classroom QR. The server verifies the QR and marks attendance.'}
                   </p>
 
                   {cameraError && (
                     <div role="alert" className="rounded-xl bg-[#FFF2F3] border border-[#FF5364]/30 p-3 space-y-2">
                       <p className="text-xs font-semibold text-[#D62839]">{cameraError}</p>
-                      {!selfiePreview && !activeQrCamera && !activeFaceCamera && (
+                      {!selfiePreview && !activeQrCamera && !activeSelfieCamera && (
                         <button
                           type="button"
-                          onClick={() => void startCamera(qrStage === 'selfie' ? 'face' : 'qr', qrStage === 'selfie' ? 'user' : 'environment')}
+                          onClick={() => void startCamera(qrStage === 'selfie' ? 'selfie' : 'qr', qrStage === 'selfie' ? 'user' : 'environment')}
                           className="px-3 py-1.5 rounded-lg bg-[#087CF0] text-white text-xs font-bold"
                         >
                           Retry camera
@@ -531,7 +474,7 @@ export function AttendanceScannerModal({
                       <button
                         type="button"
                         onClick={() => void captureLiveSelfie()}
-                        disabled={!activeFaceCamera || submitting}
+                        disabled={!activeSelfieCamera || submitting}
                         className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087CF0] to-[#0066D9] px-3 py-3.5 text-sm font-extrabold text-white disabled:opacity-60"
                       >
                         <Camera className="h-4 w-4" />
@@ -564,8 +507,6 @@ export function AttendanceScannerModal({
                       </>
                     )}
                   </div>
-                </>
-              )}
             </section>
           ) : (
             <section className="space-y-4">

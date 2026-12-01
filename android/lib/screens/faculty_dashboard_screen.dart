@@ -73,7 +73,7 @@ class _FacultyDashboardScreenState extends State<FacultyDashboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('BEC Faculty Portal', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text('Faculty Portal', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           IconButton(icon: const Icon(Icons.refresh), onPressed: _load),
           IconButton(
@@ -136,7 +136,9 @@ class _FacultyDashboardScreenState extends State<FacultyDashboardScreen> {
                         child: ListTile(
                           title: Text('${r['fullName']} (${r['rollNumber']})',
                               style: const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text('GPS: ${r['gpsVerified'] ? 'Verified' : 'Pending'} · Face: ${r['faceVerified'] ? 'Verified' : 'Review'}'),
+                          subtitle: Text(
+                            'Method: ${r['method'] ?? 'Not marked'} · QR: ${r['qrVerified'] ? 'Verified' : 'Not used'}',
+                          ),
                           trailing: Text(
                             r['status'].toString().toUpperCase(),
                             style: TextStyle(

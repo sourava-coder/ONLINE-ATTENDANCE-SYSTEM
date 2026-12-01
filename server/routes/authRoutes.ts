@@ -2,8 +2,10 @@ import { Router } from 'express';
 import { db, enableAsyncHandlers, writeAuditLog } from '../db.ts';
 import {
   createAccessToken,
+  formatStudentPasswordFromDob,
   getAuthUserByProfileId,
   hashPassword,
+  isValidIsoDate,
   requireAuth,
   verifyPassword,
   type AuthRequest,
@@ -162,12 +164,21 @@ authRouter.patch('/profile', requireAuth, async (req: AuthRequest, res) => {
     }
   }
 
-  const normalizedDob =dob !== undefined ? normalizeDobToIso(dob) : undefined;
+  const normalizedDob = dob !== undefined ? normalizeDobToIso(dob) : undefined;
+  if (user.role === 'student' && dob !== undefined && (!normalizedDob || !isValidIsoDate(normalizedDob))) {
+    res.status(400).json({ error: 'Enter a valid date of birth. It cannot be cleared.' });
+    return;
+  }
+  const updatedPasswordHash =
+    user.role === 'student' && normalizedDob && normalizedDob !== user.dob
+      ? hashPassword(formatStudentPasswordFromDob(normalizedDob))
+      : null;
 
   await db.prepare(
     `UPDATE profiles
      SET full_name = COALESCE(?, full_name),
          dob = CASE WHEN ? = 1 THEN ? ELSE dob END,
+         password_hash = COALESCE(?, password_hash),
          gender = CASE WHEN ? = 1 THEN ? ELSE gender END,
          phone = CASE WHEN ? = 1 THEN ? ELSE phone END,
          updated_at = datetime('now')
@@ -176,6 +187,7 @@ authRouter.patch('/profile', requireAuth, async (req: AuthRequest, res) => {
     fullName ? fullName.trim() : null,
     dob !== undefined ? 1 : 0,
     normalizedDob ?? null,
+    updatedPasswordHash,
     gender !== undefined ? 1 : 0,
     gender !== undefined ? gender.trim() || null : null,
     phone !== undefined ? 1 : 0,
@@ -204,6 +216,11 @@ authRouter.patch('/profile', requireAuth, async (req: AuthRequest, res) => {
 
 authRouter.post('/change-password', requireAuth, async (req: AuthRequest, res) => {
   const user = req.authUser!;
+  if (user.role === 'student') {
+    res.status(403).json({ error: 'Update your date of birth in your profile to change your password.' });
+    return;
+  }
+
   const { currentPassword, newPassword } = req.body as {
     currentPassword?: string;
     newPassword?: string;

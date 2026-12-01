@@ -1,11 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  EyeOff,
-  KeyRound,
   Save,
   UserCog,
   X,
@@ -17,7 +12,6 @@ interface EditStudentProfileModalProps {
   open: boolean;
   user: AuthUser;
   initialFocusReg?: boolean;
-  initialOpenPassword?: boolean;
   onClose: () => void;
   onUpdated: (updatedUser: AuthUser) => void;
 }
@@ -51,7 +45,6 @@ export function EditStudentProfileModal({
   open,
   user,
   initialFocusReg = false,
-  initialOpenPassword = false,
   onClose,
   onUpdated,
 }: EditStudentProfileModalProps) {
@@ -63,17 +56,6 @@ export function EditStudentProfileModal({
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSuccess, setProfileSuccess] = useState<string | null>(null);
 
-  // Integrated Password Reset / Change section
-  const [showPasswordSection, setShowPasswordSection] = useState(initialOpenPassword);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showCurrentPw, setShowCurrentPw] = useState(false);
-  const [showNewPw, setShowNewPw] = useState(false);
-  const [pwSaving, setPwSaving] = useState(false);
-  const [pwError, setPwError] = useState<string | null>(null);
-  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
-
   useEffect(() => {
     if (!open) return;
     setFullName(user.fullName);
@@ -82,13 +64,7 @@ export function EditStudentProfileModal({
     setRegNumber(user.regNumber || '');
     setProfileError(null);
     setProfileSuccess(null);
-    setShowPasswordSection(initialOpenPassword);
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setPwError(null);
-    setPwSuccess(null);
-  }, [open, user, initialOpenPassword]);
+  }, [open, user]);
 
   if (!open) return null;
 
@@ -96,6 +72,7 @@ export function EditStudentProfileModal({
     e.preventDefault();
     setProfileError(null);
     setProfileSuccess(null);
+    const dobChanged = dob !== toIsoDateValue(user.dob);
 
     if (fullName.trim().length < 2) {
       setProfileError('Full name must be at least 2 characters.');
@@ -114,7 +91,11 @@ export function EditStudentProfileModal({
         }),
       });
       onUpdated(res.user);
-      setProfileSuccess('Profile changes saved successfully.');
+      setProfileSuccess(
+        dobChanged
+          ? 'Profile saved. Your password is now your date of birth in DD-MM-YYYY format.'
+          : 'Profile changes saved successfully.'
+      );
       setTimeout(() => {
         onClose();
       }, 650);
@@ -122,43 +103,6 @@ export function EditStudentProfileModal({
       setProfileError(err instanceof Error ? err.message : 'Unable to save profile changes.');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handlePasswordReset = async () => {
-    setPwError(null);
-    setPwSuccess(null);
-
-    if (!currentPassword) {
-      setPwError('Enter your current password to verify your identity.');
-      return;
-    }
-    if (newPassword.length < 6) {
-      setPwError('New password must be at least 6 characters long.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPwError('New password and confirm password do not match.');
-      return;
-    }
-
-    setPwSaving(true);
-    try {
-      await apiFetch('/api/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({
-          currentPassword,
-          newPassword,
-        }),
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setPwSuccess('Password updated successfully! Use your new password on your next login.');
-    } catch (err) {
-      setPwError(err instanceof Error ? err.message : 'Password update failed.');
-    } finally {
-      setPwSaving(false);
     }
   };
 
@@ -233,10 +177,14 @@ export function EditStudentProfileModal({
               <input
                 id="modal-dob"
                 type="date"
+                required
                 value={dob}
                 onChange={(e) => setDob(e.target.value)}
                 className="w-full px-3.5 py-3 rounded-xl border border-[#DCEEFF] bg-[#F4F8FC] text-sm font-medium text-[#12365A] focus:outline-none focus:ring-2 focus:ring-[#087CF0] focus:bg-white transition-all"
               />
+              <p className="mt-1 text-[10px] text-[#71859B]">
+                Saving a changed date of birth also sets your password to DD-MM-YYYY.
+              </p>
             </div>
 
             <div>
@@ -296,131 +244,6 @@ export function EditStudentProfileModal({
             <p className="mt-0.5 text-[#3B5574]">
               Roster: {deptCode} • {yearLabel} • {shortSec}
             </p>
-          </div>
-
-          {/* Integrated Password Reset / Change Option */}
-          <div className="rounded-2xl border border-[#DCEEFF] bg-[#F8FCFF] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => {
-                setShowPasswordSection((prev) => !prev);
-                setPwError(null);
-                setPwSuccess(null);
-              }}
-              aria-expanded={showPasswordSection}
-              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-[#EAF7FF] transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0066D9]">
-                <KeyRound className="w-4 h-4 text-[#087CF0]" />
-                Reset / Change Password
-              </span>
-              {showPasswordSection ? (
-                <ChevronUp className="w-4 h-4 text-[#71859B]" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-[#71859B]" />
-              )}
-            </button>
-
-            {showPasswordSection && (
-              <div className="px-4 pb-4 pt-2 border-t border-[#DCEEFF] space-y-3 bg-white">
-                <div>
-                  <label
-                    htmlFor="modal-current-pw"
-                    className="block text-[11px] font-bold text-[#12365A] mb-1"
-                  >
-                    Current Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="modal-current-pw"
-                      type={showCurrentPw ? 'text' : 'password'}
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder="Enter current password"
-                      autoComplete="current-password"
-                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-xs text-[#12365A] focus:outline-none focus:ring-2 focus:ring-[#087CF0]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowCurrentPw((v) => !v)}
-                      aria-label={showCurrentPw ? 'Hide current password' : 'Show current password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#71859B] hover:text-[#12365A] p-1"
-                    >
-                      {showCurrentPw ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label
-                      htmlFor="modal-new-pw"
-                      className="block text-[11px] font-bold text-[#12365A] mb-1"
-                    >
-                      New Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="modal-new-pw"
-                        type={showNewPw ? 'text' : 'password'}
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="Min 6 characters"
-                        autoComplete="new-password"
-                        className="w-full pl-3.5 pr-9 py-2.5 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-xs text-[#12365A] focus:outline-none focus:ring-2 focus:ring-[#087CF0]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowNewPw((v) => !v)}
-                        aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#71859B] hover:text-[#12365A] p-1"
-                      >
-                        {showNewPw ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="modal-confirm-pw"
-                      className="block text-[11px] font-bold text-[#12365A] mb-1"
-                    >
-                      Confirm New Password
-                    </label>
-                    <input
-                      id="modal-confirm-pw"
-                      type={showNewPw ? 'text' : 'password'}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter new password"
-                      autoComplete="new-password"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-xs text-[#12365A] focus:outline-none focus:ring-2 focus:ring-[#087CF0]"
-                    />
-                  </div>
-                </div>
-
-                {pwError && (
-                  <p role="alert" className="text-xs font-semibold text-[#D62839] bg-[#FFF2F3] border border-[#FF5364]/35 px-3 py-2 rounded-xl">
-                    {pwError}
-                  </p>
-                )}
-
-                {pwSuccess && (
-                  <p className="text-xs font-semibold text-[#0E9F6E] bg-[#ECFDF5] border border-[#12C98B]/35 px-3 py-2 rounded-xl flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>{pwSuccess}</span>
-                  </p>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handlePasswordReset}
-                  disabled={pwSaving}
-                  className="w-full py-2.5 px-4 rounded-xl bg-[#0066D9] hover:bg-[#0055B8] text-white text-xs font-extrabold transition-colors disabled:opacity-60 cursor-pointer"
-                >
-                  {pwSaving ? 'Updating Password...' : 'Update / Reset Password'}
-                </button>
-              </div>
-            )}
           </div>
 
           {profileError && (

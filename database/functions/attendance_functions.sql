@@ -1,5 +1,5 @@
 -- ============================================================================
--- BEC Smart College Attendance Management System
+-- College Attendance System
 -- PostgreSQL Functions & Transaction-Safe Attendance Submission
 -- ============================================================================
 
@@ -86,7 +86,7 @@ BEGIN
     v_gps_ok := FALSE;
   END IF;
 
-  -- Option 1: QR + Face Photo | Option 2: GPS + Face | Option 3: 4-Digit OTP + Face
+  -- Attendance depends only on the selected QR, GPS, or OTP factor.
   IF p_method = 'qr' THEN
     v_primary_ok := p_qr_verified = 1;
   ELSIF p_method = 'gps' THEN
@@ -97,7 +97,7 @@ BEGIN
     v_primary_ok := FALSE;
   END IF;
 
-  IF v_primary_ok AND p_face_verified = 1 THEN
+  IF v_primary_ok THEN
     v_status := 'present';
   ELSE
     v_status := 'manual_review';
@@ -110,7 +110,7 @@ BEGIN
   ) VALUES (
     p_session_id, p_student_id, v_status, p_method,
     p_qr_verified, p_otp_verified, CASE WHEN v_gps_ok THEN 1 ELSE 0 END, v_distance,
-    p_student_lat, p_student_lng, p_face_verified, p_face_confidence, p_face_photo_data, p_override_reason
+    p_student_lat, p_student_lng, 0, NULL, NULL, p_override_reason
   )
   RETURNING id INTO v_rec_id;
 

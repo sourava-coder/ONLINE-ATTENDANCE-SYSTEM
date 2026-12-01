@@ -17,7 +17,7 @@ interface PortalHeaderProps {
 
 export function PortalHeader({
   user,
-  institutionName = 'BEC Attendance',
+  institutionName = 'College Attendance System',
   unreadCount = 0,
   notifications = [],
   onRefresh,
@@ -56,7 +56,7 @@ export function PortalHeader({
           aria-label="Go to portal home"
         >
           <div className="w-9 h-9 rounded-full bg-white text-[#0066D9] flex items-center justify-center shadow-sm font-extrabold text-xs tracking-tight border-2 border-white/80 shrink-0">
-            BEC
+            CAS
           </div>
           <span className="font-bold text-base sm:text-lg tracking-tight whitespace-nowrap">
             {institutionName}

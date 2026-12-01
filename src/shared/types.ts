@@ -21,8 +21,6 @@ export interface AuthUser {
   semesterNumber?: number;
   sectionName?: string;
   yearLabel?: string;
-  faceEnrolled?: boolean;
-  faceConsentGiven?: boolean;
 }
 
 export interface SystemSettings {

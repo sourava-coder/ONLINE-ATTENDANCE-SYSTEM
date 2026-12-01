@@ -76,7 +76,7 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('BEC Attendance', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Text('College Attendance System', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           IconButton(
             icon: const Icon(Icons.notifications_outlined),
@@ -281,7 +281,6 @@ class _StudentDashboardScreenState extends State<StudentDashboardScreen> {
                             Text('Email: ${profile['email']}'),
                             Text('Roll: ${profile['rollNumber']} · ID: ${profile['studentCode']}'),
                             Text('Department: ${profile['departmentName']} (${profile['sectionName']})'),
-                            Text('Biometric Face Enrolled: ${profile['faceEnrolled'] == true ? 'Yes' : 'No'}'),
                           ],
                         ),
                       ),

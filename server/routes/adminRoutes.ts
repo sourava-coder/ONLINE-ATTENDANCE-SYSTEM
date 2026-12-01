@@ -1,6 +1,13 @@
 import { Router } from 'express';
 import { db, enableAsyncHandlers, getSystemSettings, isPostgres, writeAuditLog } from '../db.ts';
-import { hashPassword, requireAuth, requireRole, type AuthRequest } from '../auth.ts';
+import {
+  formatStudentPasswordFromDob,
+  hashPassword,
+  isValidIsoDate,
+  requireAuth,
+  requireRole,
+  type AuthRequest,
+} from '../auth.ts';
 import { computeAttendancePercentage, escapeCsvCell } from '../../src/shared/attendanceMath.ts';
 import { broadcastToProfiles } from '../realtime.ts';
 
@@ -30,20 +37,6 @@ const WIPE_TABLES = [
 function positiveId(value: unknown): number | null {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : null;
-}
-
-function isValidIsoDate(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
-    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
-  );
-}
-
-function formatStudentPasswordFromDob(dob: string): string {
-  const [year, month, day] = dob.split('-');
-  return `${day}-${month}-${year}`;
 }
 
 async function deleteAdminRecord(
@@ -1736,7 +1729,7 @@ adminRouter.get('/reports', async (req, res) => {
       lines.push(headers.map((h) => escapeCsvCell(row[h])).join(','));
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="bec-${type}-report.csv"`);
+    res.setHeader('Content-Disposition', `attachment; filename="college-${type}-report.csv"`);
     res.send(lines.join('\n'));
     return;
   }

@@ -56,7 +56,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 radius: 40,
                 backgroundColor: Colors.white,
                 child: Text(
-                  'BEC',
+                  'CAS',
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w900,
@@ -66,7 +66,7 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
               SizedBox(height: 16),
               Text(
-                'BEC Attendance',
+                'College Attendance System',
                 style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800),
               ),
               SizedBox(height: 8),
@@ -138,7 +138,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'BEC ATTENDANCE',
+                      'College Attendance System',
                       style: TextStyle(color: Color(0xFFB6E9FF), fontWeight: FontWeight.w800, fontSize: 12),
                     ),
                     SizedBox(height: 8),

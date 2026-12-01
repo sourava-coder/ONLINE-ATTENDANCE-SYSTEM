@@ -10,23 +10,15 @@ import {
   Clock,
   Download,
   FlaskConical,
-  KeyRound,
   MapPin,
   Pencil,
   Radio,
   RefreshCw,
-  ScanFace,
   Search,
   ShieldCheck,
-  Trash2,
   User,
 } from 'lucide-react';
 import { apiFetch, downloadAuthenticatedCsv, useRealtimePolling } from '../lib/api';
-import {
-  captureVideoFrame,
-  extractFaceDescriptorFromVideo,
-  loadFaceRecognitionModels,
-} from '../lib/faceCapture';
 import type {
   AttendanceLogItem,
   AuthUser,
@@ -84,7 +76,6 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
   // Edit Student Profile popup modal state
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [profileModalFocusReg, setProfileModalFocusReg] = useState(false);
-  const [profileModalOpenPassword, setProfileModalOpenPassword] = useState(false);
 
   // Profile edit & BPUT reg form state (Profile tab)
   const [editFullName, setEditFullName] = useState(user.fullName);
@@ -94,22 +85,6 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
   const [editRegNo, setEditRegNo] = useState(user.regNumber || '');
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
-
-  // Password change state
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [passwordMsg, setPasswordMsg] = useState<string | null>(null);
-
-  // Biometric Face Enrollment state
-  const [consentChecked, setConsentChecked] = useState(Boolean(user.faceConsentGiven));
-  const [enrollCameraOn, setEnrollCameraOn] = useState(false);
-  const [enrollFacingMode, setEnrollFacingMode] = useState<'user' | 'environment'>('user');
-  const [enrollMsg, setEnrollMsg] = useState<string | null>(null);
-  const [enrollPreview, setEnrollPreview] = useState<string | null>(null);
-  const [enrollDescriptor, setEnrollDescriptor] = useState<number[] | null>(null);
-  const [enrollSaving, setEnrollSaving] = useState(false);
-  const enrollVideoRef = useRef<HTMLVideoElement | null>(null);
-  const enrollStreamRef = useRef<MediaStream | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -179,133 +154,11 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
     scannerSessionId,
   ]);
 
-  const stopEnrollCamera = () => {
-    if (enrollStreamRef.current) {
-      enrollStreamRef.current.getTracks().forEach((t) => t.stop());
-      enrollStreamRef.current = null;
-    }
-    setEnrollCameraOn(false);
-  };
-
-  useEffect(() => {
-    return () => stopEnrollCamera();
-  }, []);
-
-  const startEnrollCamera = async (facingMode: 'user' | 'environment' = enrollFacingMode) => {
-    setEnrollMsg(null);
-    setEnrollPreview(null);
-    setEnrollDescriptor(null);
-    if (!window.isSecureContext) {
-      setEnrollMsg('Camera requires HTTPS. Open this site using its secure HTTPS address on your phone.');
-      return;
-    }
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setEnrollMsg('Camera is unavailable in this browser.');
-      return;
-    }
-    stopEnrollCamera();
-    setEnrollFacingMode(facingMode);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: facingMode }, width: 400, height: 300 },
-        audio: false,
-      });
-      enrollStreamRef.current = stream;
-      setEnrollCameraOn(true);
-      setEnrollMsg('Loading the on-device face model. Camera images stay on this device.');
-      await loadFaceRecognitionModels();
-      setEnrollMsg('Face model ready. Center your face in the camera.');
-      requestAnimationFrame(() => {
-        if (enrollVideoRef.current) {
-          enrollVideoRef.current.srcObject = stream;
-          enrollVideoRef.current.play().catch(() => {});
-        }
-      });
-    } catch (err) {
-      stopEnrollCamera();
-      setEnrollMsg(
-        err instanceof Error
-          ? `Camera or face model unavailable: ${err.message}`
-          : 'Unable to start camera or load the face model.'
-      );
-    }
-  };
-
-  const handleEnrollFace = async () => {
-    if (!consentChecked) {
-      setEnrollMsg('Please check the biometric consent box before enrolling.');
-      return;
-    }
-    if (!enrollVideoRef.current) {
-      setEnrollMsg('Start the camera first to capture your facial reference.');
-      return;
-    }
-    try {
-      const captured = await extractFaceDescriptorFromVideo(enrollVideoRef.current);
-      const preview = captureVideoFrame(enrollVideoRef.current);
-      if (!captured || !preview) {
-        setEnrollMsg('Keep exactly one face centered in the camera and try again.');
-        return;
-      }
-      setEnrollDescriptor(captured.descriptor);
-      setEnrollPreview(preview);
-      setEnrollMsg('Photo captured. Review it, then enroll or retake.');
-      stopEnrollCamera();
-    } catch (err) {
-      setEnrollMsg(err instanceof Error ? err.message : 'Face capture failed.');
-    }
-  };
-
-  const handleSaveEnrolledFace = async () => {
-    if (!consentChecked) {
-      setEnrollMsg('Please check the biometric consent box before enrolling.');
-      return;
-    }
-    if (!enrollDescriptor) {
-      setEnrollMsg('Capture a face photo before enrolling.');
-      return;
-    }
-    setEnrollSaving(true);
-    try {
-      const res = await apiFetch<{ user: AuthUser }>('/api/student/face/enroll', {
-        method: 'POST',
-        body: JSON.stringify({
-          descriptor: enrollDescriptor,
-          consentGiven: true,
-        }),
-      });
-      onUserUpdated(res.user);
-      setEnrollMsg('Face embedding created on this device. The raw camera image is never uploaded.');
-      setEnrollPreview(null);
-      setEnrollDescriptor(null);
-      void loadData();
-    } catch (err) {
-      setEnrollMsg(err instanceof Error ? err.message : 'Face enrollment failed.');
-    } finally {
-      setEnrollSaving(false);
-    }
-  };
-
-  const handleDeleteBiometrics = async () => {
-    try {
-      const res = await apiFetch<{ user: AuthUser }>('/api/student/face/enroll', {
-        method: 'DELETE',
-      });
-      onUserUpdated(res.user);
-      setConsentChecked(false);
-      setEnrollMsg('Biometric facial template deleted and consent revoked.');
-      setEnrollPreview(null);
-      setEnrollDescriptor(null);
-      void loadData();
-    } catch (err) {
-      setEnrollMsg(err instanceof Error ? err.message : 'Failed to delete biometric data.');
-    }
-  };
-
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
     setProfileSaving(true);
     setProfileMsg(null);
+    const dobChanged = editDob !== (dashboard?.profile.dob || user.dob || '');
     try {
       const res = await apiFetch<{ user: AuthUser }>('/api/auth/profile', {
         method: 'PATCH',
@@ -318,7 +171,11 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
         }),
       });
       onUserUpdated(res.user);
-      setProfileMsg('Profile updated in database.');
+      setProfileMsg(
+        dobChanged
+          ? 'Profile updated. Your password is now your date of birth in DD-MM-YYYY format.'
+          : 'Profile updated in database.'
+      );
       loadData();
     } catch (err) {
       setProfileMsg(err instanceof Error ? err.message : 'Failed to update profile.');
@@ -327,27 +184,11 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
     }
   };
 
-  const handleChangePassword = async (e: FormEvent) => {
-    e.preventDefault();
-    setPasswordMsg(null);
-    try {
-      await apiFetch('/api/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      setPasswordMsg('Password changed successfully.');
-    } catch (err) {
-      setPasswordMsg(err instanceof Error ? err.message : 'Password change failed.');
-    }
-  };
-
   const handleDownloadCsv = async () => {
     try {
       await downloadAuthenticatedCsv(
         '/api/student/report.csv',
-        `BEC-Attendance-${user.rollNumber || user.id}.csv`
+        `College-Attendance-${user.rollNumber || user.id}.csv`
       );
     } catch {
       setError('Failed to download attendance CSV report.');
@@ -374,9 +215,8 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
     loadData();
   };
 
-  const openEditProfileModal = (opts?: { focusReg?: boolean; openPassword?: boolean }) => {
+  const openEditProfileModal = (opts?: { focusReg?: boolean }) => {
     setProfileModalFocusReg(Boolean(opts?.focusReg));
-    setProfileModalOpenPassword(Boolean(opts?.openPassword));
     setProfileModalOpen(true);
   };
 
@@ -404,7 +244,7 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
     <div className="min-h-screen bg-[#EAF7FF] pb-24 sm:pb-12">
       <PortalHeader
         user={dashboard?.profile || user}
-        institutionName={dashboard?.settings.institution_name || 'BEC Attendance'}
+        institutionName={dashboard?.settings.institution_name || 'College Attendance System'}
         unreadCount={dashboard?.unreadNotifications || 0}
         notifications={notifications}
         onRefresh={loadData}
@@ -871,7 +711,7 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                       Verified Attendance Logs
                     </h2>
                     <p className="text-xs text-[#71859B]">
-                      Complete history of your QR, 4-digit OTP, GPS, and Face verification records
+                      Complete history of your QR, 4-digit OTP, and GPS attendance
                     </p>
                   </div>
                   <button
@@ -897,7 +737,6 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                           <th className="py-3 px-3">Date & Time</th>
                           <th className="py-3 px-3">Method</th>
                           <th className="py-3 px-3">GPS Check</th>
-                          <th className="py-3 px-3">Face Score</th>
                           <th className="py-3 pl-3 text-right">Status</th>
                         </tr>
                       </thead>
@@ -929,21 +768,6 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                                 </span>
                               )}
                             </td>
-                            <td className="py-3 px-3 tabular-nums">
-                              {log.faceVerified ? (
-                                <span className="text-[#0E9F6E] font-bold">
-                                  {log.faceConfidence !== null ? `${log.faceConfidence}%` : 'Verified'}
-                                </span>
-                              ) : (
-                                <span className="text-[#71859B] font-semibold">
-                                  {log.status === 'manual_review'
-                                    ? log.faceConfidence !== null
-                                      ? `${log.faceConfidence}% (Review)`
-                                      : 'Review'
-                                    : 'Not required'}
-                                </span>
-                              )}
-                            </td>
                             <td className="py-3 pl-3 text-right">
                               <span
                                 className={`inline-block px-2.5 py-1 rounded-lg text-[11px] font-extrabold capitalize ${
@@ -966,9 +790,9 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
               </section>
             )}
 
-            {/* ==================== TAB 4: PROFILE, BIOMETRICS & SECURITY ==================== */}
+            {/* ==================== TAB 4: PROFILE & SECURITY ==================== */}
             {tab === 'profile' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 gap-5">
                 {/* Edit Profile & BPUT Registration Number */}
                 <form
                   onSubmit={handleSaveProfile}
@@ -1014,10 +838,14 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                       <input
                         id="prof-dob"
                         type="date"
+                        required
                         value={editDob}
                         onChange={(e) => setEditDob(e.target.value)}
                         className="w-full px-3.5 py-2.5 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-sm text-[#12365A]"
                       />
+                      <p className="mt-1 text-[11px] text-[#71859B]">
+                        Saving a changed date of birth also sets your password to DD-MM-YYYY.
+                      </p>
                     </div>
                     <div>
                       <label htmlFor="prof-gender" className="block text-xs font-bold text-[#12365A] mb-1">
@@ -1077,170 +905,6 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
                   </button>
                 </form>
 
-                {/* Biometric Face Enrollment & Privacy Controls + Password */}
-                <div className="space-y-5">
-                  <div className="bg-white rounded-3xl p-5 sm:p-6 border border-[#DCEEFF] shadow-[0_8px_22px_rgba(18,54,90,0.04)] space-y-3.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-[#EAF7FF] text-[#087CF0] flex items-center justify-center">
-                          <ScanFace className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <h2 className="text-base font-extrabold text-[#12365A]">
-                            Biometric Face Enrollment
-                          </h2>
-                          <p className="text-xs text-[#71859B]">
-                            Used for QR attendance face matching · Images stay on this device
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold ${
-                          dashboard.profile.faceEnrolled
-                            ? 'bg-[#E6FAF3] text-[#0E9F6E]'
-                            : 'bg-[#FFFBEB] text-[#B45309]'
-                        }`}
-                      >
-                        {dashboard.profile.faceEnrolled ? 'Enrolled' : 'Not Enrolled'}
-                      </span>
-                    </div>
-
-                    <label className="flex items-start gap-2.5 text-xs text-[#12365A] bg-[#F4FAFF] p-3 rounded-xl border border-[#DCEEFF] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={consentChecked}
-                        onChange={(e) => setConsentChecked(e.target.checked)}
-                        className="mt-0.5 rounded border-[#DCEEFF]"
-                      />
-                      <span>
-                        I consent to storing my mathematical facial descriptor template strictly for classroom attendance verification. I understand I may delete this template at any time.
-                      </span>
-                    </label>
-
-                    {enrollCameraOn && (
-                      <div className="rounded-2xl overflow-hidden border-2 border-[#087CF0] bg-[#12365A]">
-                        <video ref={enrollVideoRef} playsInline muted className="w-full h-48 object-cover" />
-                      </div>
-                    )}
-                    {enrollPreview && (
-                      <div className="rounded-2xl overflow-hidden border-2 border-[#12C98B] bg-[#12365A]">
-                        <img
-                          src={enrollPreview}
-                          alt="Captured face enrollment photo preview"
-                          className={`w-full h-48 object-cover ${enrollFacingMode === 'user' ? '-scale-x-100' : ''}`}
-                        />
-                      </div>
-                    )}
-
-                    <div className="flex flex-wrap gap-2">
-                      {!enrollCameraOn && !enrollPreview ? (
-                        <button
-                          type="button"
-                          onClick={() => void startEnrollCamera()}
-                          className="px-4 py-2.5 rounded-xl bg-[#087CF0] hover:bg-[#0066D9] text-white text-xs font-bold cursor-pointer"
-                        >
-                          Open Camera for Enrollment
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              startEnrollCamera(enrollFacingMode === 'user' ? 'environment' : 'user')
-                            }
-                            className="px-4 py-2.5 rounded-xl bg-[#EAF7FF] text-[#12365A] text-xs font-bold cursor-pointer"
-                          >
-                            Switch to {enrollFacingMode === 'user' ? 'rear' : 'front'} camera
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleEnrollFace}
-                            className="px-4 py-2.5 rounded-xl bg-[#12C98B] hover:bg-[#0EB57C] text-white text-xs font-bold cursor-pointer"
-                          >
-                            Capture Photo
-                          </button>
-                          <button
-                            type="button"
-                            onClick={stopEnrollCamera}
-                            className="px-4 py-2.5 rounded-xl bg-[#EAF7FF] text-[#12365A] text-xs font-bold cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </>
-                      )}
-                      {enrollPreview && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => void startEnrollCamera(enrollFacingMode)}
-                            className="px-4 py-2.5 rounded-xl bg-[#EAF7FF] text-[#12365A] text-xs font-bold cursor-pointer"
-                          >
-                            Retake Photo
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleSaveEnrolledFace()}
-                            disabled={enrollSaving || !consentChecked}
-                            className="px-4 py-2.5 rounded-xl bg-[#12C98B] hover:bg-[#0EB57C] text-white text-xs font-bold cursor-pointer disabled:cursor-wait disabled:opacity-60"
-                          >
-                            {enrollSaving ? 'Enrolling...' : 'Enroll Face'}
-                          </button>
-                        </>
-                      )}
-
-                      {dashboard.profile.faceEnrolled && (
-                        <button
-                          type="button"
-                          onClick={handleDeleteBiometrics}
-                          className="inline-flex items-center gap-1 px-3.5 py-2.5 rounded-xl bg-[#FFF0F2] hover:bg-[#FFE3E6] text-[#D62839] text-xs font-bold cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete Biometric Data
-                        </button>
-                      )}
-                    </div>
-
-                    {enrollMsg && (
-                      <p className="text-xs font-semibold text-[#0066D9]">{enrollMsg}</p>
-                    )}
-                  </div>
-
-                  {/* Change Password */}
-                  <form
-                    onSubmit={handleChangePassword}
-                    className="bg-white rounded-3xl p-5 border border-[#DCEEFF] shadow-[0_8px_22px_rgba(18,54,90,0.04)] space-y-3"
-                  >
-                    <div className="flex items-center gap-2">
-                      <KeyRound className="w-4 h-4 text-[#087CF0]" />
-                      <h3 className="text-sm font-extrabold text-[#12365A]">Change Password</h3>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input
-                        type="password"
-                        value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
-                        placeholder="Current password"
-                        aria-label="Current password"
-                        className="px-3 py-2 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-xs"
-                      />
-                      <input
-                        type="password"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        placeholder="New password (min 6 chars)"
-                        aria-label="New password"
-                        className="px-3 py-2 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-xs"
-                      />
-                    </div>
-                    {passwordMsg && <p className="text-xs font-semibold text-[#0066D9]">{passwordMsg}</p>}
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-[#12365A] hover:bg-[#0066D9] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Update Password
-                    </button>
-                  </form>
-                </div>
               </div>
             )}
           </>
@@ -1265,8 +929,6 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
         mode={scannerMode}
         activeSessions={dashboard?.activeSessions || []}
         initialSessionId={scannerSessionId}
-        faceEnrolled={dashboard?.profile.faceEnrolled ?? user.faceEnrolled ?? false}
-        faceConsentGiven={dashboard?.profile.faceConsentGiven ?? user.faceConsentGiven ?? false}
         gpsRadiusDefault={gpsRadius}
         onClose={() => setScannerOpen(false)}
         onSuccess={(markedSessionId) => {
@@ -1287,15 +949,13 @@ export function StudentPortal({ user, onUserUpdated, onLogout }: StudentPortalPr
           }
           void loadData();
         }}
-        onRequestEnroll={() => setTab('profile')}
       />
 
-      {/* Edit Student Profile & Password Reset Popup */}
+      {/* Edit Student Profile Popup */}
       <EditStudentProfileModal
         open={profileModalOpen}
         user={dashboard?.profile || user}
         initialFocusReg={profileModalFocusReg}
-        initialOpenPassword={profileModalOpenPassword}
         onClose={() => setProfileModalOpen(false)}
         onUpdated={(updatedUser) => {
           onUserUpdated(updatedUser);

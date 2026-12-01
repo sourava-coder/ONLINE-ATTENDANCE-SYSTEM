@@ -1,13 +1,13 @@
-# BEC Smart College Attendance Management System — REST API Documentation
+# College Attendance System — REST API Documentation
 
-All protected endpoints require an `Authorization: Bearer <token>` header returned by `POST /api/auth/login`. Attendance checks (QR HMAC signature, enrolled face match for QR, 4-digit OTP rate limit & expiry, GPS Haversine distance, enrollment, and duplicate prevention) are enforced on the server. A valid method records `present` immediately without faculty review.
+All protected endpoints require an `Authorization: Bearer <token>` header returned by `POST /api/auth/login`. Attendance checks (QR HMAC signature and expiry, 4-digit OTP rate limit & expiry, GPS Haversine distance, subject enrollment, and duplicate prevention) are enforced on the server. A valid method records `present` immediately without faculty review; face recognition is not used.
 
 ## 1. Authentication & Profile
 - `POST /api/auth/login` — Body: `{ identifier, password, role? }`. Authenticates Admin, Faculty, or Student by email, Student ID, Roll Number, or Faculty ID. Public registration is disabled.
 - Students created by Admin use the registered date of birth as their initial password, formatted `DD-MM-YYYY`. Updating a student's date of birth resets that password.
 - `GET /api/auth/me` — Returns current authenticated user profile.
-- `PATCH /api/auth/profile` — Updates `fullName`, `dob`, `phone`, and (for students) `regNumber`.
-- `POST /api/auth/change-password` — Body: `{ currentPassword, newPassword }`.
+- `PATCH /api/auth/profile` — Updates `fullName`, `dob`, `phone`, and (for students) `regNumber`. Updating a student's date of birth also resets their password to `DD-MM-YYYY`.
+- `POST /api/auth/change-password` — Body: `{ currentPassword, newPassword }`. Students cannot use this endpoint; their password is set from their date of birth.
 - `GET /api/auth/notifications` — Returns latest 50 notifications for the logged-in user.
 - `PATCH /api/auth/notifications/:id/read` — Marks notification as read.
 - `POST /api/auth/notifications/read-all` — Marks all notifications as read.
@@ -16,10 +16,9 @@ All protected endpoints require an `Authorization: Bearer <token>` header return
 - `GET /api/student/dashboard` — Returns student profile, configurable settings, cumulative & subject-wise attendance summary, all enrolled subject snapshots, and currently active live sessions.
 - `GET /api/student/logs` — Returns attendance logs with QR/OTP verification, GPS distance, and legacy review status where applicable.
 - `POST /api/student/attendance/submit` — Transaction-safe attendance submission:
-  - Body: `{ verificationOption?: 'qr'|'gps'|'otp', sessionId?, qrToken?, faceDescriptor?, otpCode?, latitude?, longitude? }`
-  - QR submissions also include `faceDescriptor` and require a consented face enrollment; the server checks the model embedding distance. GPS and OTP submissions do not require face enrollment. All valid options count as present immediately; no faculty review is involved.
-- `POST /api/student/face/enroll` — Stores a 128-value face embedding with explicit consent (`{ descriptor, consentGiven: true }`). Embedding generation is local; camera images are not uploaded.
-- `DELETE /api/student/face/enroll` — Deletes stored biometric template and revokes consent (audited).
+  - Body: `{ verificationOption?: 'qr'|'gps'|'otp', sessionId?, qrToken?, otpCode?, latitude?, longitude? }`
+  - QR check-in captures a temporary selfie preview locally, then verifies the classroom QR. The photo is not uploaded or analyzed. GPS and OTP check-ins do not use face verification.
+- `DELETE /api/student/face/enroll` — Removes any legacy stored biometric template and revokes consent (audited).
 - `GET /api/student/report.csv` — Streams RFC-4180 formula-safe CSV attendance report.
 
 ## 3. Faculty Portal (`/api/faculty/*`, Role: `faculty`)

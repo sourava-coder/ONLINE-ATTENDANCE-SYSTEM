@@ -11,8 +11,6 @@ import {
   type AuthRequest,
 } from '../auth.ts';
 import {
-  computeCosineSimilarityPercent,
-  computeDescriptorDistance,
   computeAttendancePercentage,
   escapeCsvCell,
   evaluateAttendanceHealth,
@@ -265,7 +263,6 @@ studentRouter.post('/attendance/submit', async (req: AuthRequest, res) => {
     otpCode,
     latitude,
     longitude,
-    faceDescriptor,
   } = req.body as {
     verificationOption?: 'qr' | 'gps' | 'otp';
     sessionId?: number;
@@ -273,7 +270,6 @@ studentRouter.post('/attendance/submit', async (req: AuthRequest, res) => {
     otpCode?: string;
     latitude?: number | null;
     longitude?: number | null;
-    faceDescriptor?: number[];
   };
 
   // Determine which of the 3 options is being submitted
@@ -369,8 +365,8 @@ return;
 
   let qrVerified = false;
   let otpVerified = false;
-  let faceVerified = false;
-  let faceConfidence: number | null = null;
+  const faceVerified = false;
+  const faceConfidence: number | null = null;
   let gpsCheck = verifyGpsWithinRadius(
     latitude,
     longitude,
@@ -397,46 +393,6 @@ return;
       return;
     }
 
-    if (
-      !Array.isArray(faceDescriptor) ||
-      faceDescriptor.length !== 128 ||
-      !faceDescriptor.every((value) => Number.isFinite(value) && value >= -1 && value <= 1)
-    ) {
-      res.status(400).json({ error: 'Live face scan is required after scanning the QR.' });
-      return;
-    }
-
-    const enrolledFace = await db
-      .prepare('SELECT face_descriptor_json, face_consent_given FROM students WHERE id = ?')
-      .get(user.studentId) as { face_descriptor_json: string | null; face_consent_given: number } | undefined;
-    if (!enrolledFace?.face_consent_given || !enrolledFace.face_descriptor_json) {
-      res.status(403).json({ error: 'Enroll your face with consent in Profile before using QR attendance.' });
-      return;
-    }
-
-    let enrolledDescriptor: number[];
-    try {
-      enrolledDescriptor = JSON.parse(enrolledFace.face_descriptor_json) as number[];
-    } catch {
-      res.status(409).json({ error: 'Face enrollment is invalid. Re-enroll your face in Profile.' });
-      return;
-    }
-    if (
-      !Array.isArray(enrolledDescriptor) ||
-      enrolledDescriptor.length !== 128 ||
-      !enrolledDescriptor.every((value) => Number.isFinite(value) && value >= -1 && value <= 1)
-    ) {
-      res.status(409).json({ error: 'Face enrollment is outdated. Re-enroll your face in Profile.' });
-      return;
-    }
-
-    const faceDistance = computeDescriptorDistance(enrolledDescriptor, faceDescriptor);
-    if (faceDistance === null || faceDistance > 0.6) {
-      res.status(403).json({ error: 'Face did not match the enrolled profile. Try again or use location/PIN.' });
-      return;
-    }
-    faceVerified = true;
-    faceConfidence = computeCosineSimilarityPercent(enrolledDescriptor, faceDescriptor);
     qrVerified = true;
   } else if (option === 'gps') {
     if (gpsCheck.status === 'unavailable') {
@@ -483,13 +439,13 @@ return;
 
   const optionLabel =
     option === 'qr'
-      ? 'QR + Face'
+      ? 'QR'
       : option === 'gps'
         ? 'GPS'
         : '4-Digit Code';
 
   // Step 3: Transaction-safe DB insert with duplicate protection
-  try{
+  try {
     const result = await db.transaction(async () => {
       const insertRec = await db
         .prepare(
@@ -510,7 +466,7 @@ return;
           gpsCheck.distanceMeters >= 0 ? gpsCheck.distanceMeters : null,
           typeof latitude === 'number' ? latitude : null,
           typeof longitude === 'number' ? longitude : null,
-faceVerified ? 1 : 0,
+          faceVerified ? 1 : 0,
           faceConfidence
         );
 
@@ -567,50 +523,8 @@ faceVerified ? 1 : 0,
 });
 
 /**
- * POST /api/student/face/enroll
- * Stores biometric facial descriptor vector with explicit student consent.
- */
-studentRouter.post('/face/enroll', async (req: AuthRequest, res) => {
-  const user = req.authUser!;
-  const { descriptor, consentGiven } = req.body as {
-    descriptor?: number[];
-    consentGiven?: boolean;
-  };
-
-  if (!consentGiven) {
-    res.status(400).json({ error: 'Explicit biometric consent is required before enrollment.' });
-    return;
-  }
-
-  if (
-    !Array.isArray(descriptor) ||
-    descriptor.length !== 128 ||
-    !descriptor.every((value) => Number.isFinite(value) && value >= -1 && value <= 1)
-  ) {
-    res.status(400).json({ error: 'A valid 128-value face recognition descriptor is required.' });
-    return;
-  }
-
-  await db.prepare(
-    `UPDATE students
-     SET face_descriptor_json = ?, face_consent_given = 1, face_consent_at = datetime('now')
-     WHERE id = ?`
-  ).run(JSON.stringify(descriptor), user.studentId!);
-
-  await writeAuditLog({
-    actorProfileId: user.id,
-    action: 'BIOMETRIC_ENROLLED',
-    entityType: 'students',
-    entityId: user.studentId,
-    reason: 'Student provided explicit consent and enrolled camera facial descriptor',
-  });
-
-  res.json({ success: true, user: await getAuthUserByProfileId(user.id) });
-});
-
-/**
  * DELETE /api/student/face/enroll
- * Deletes stored biometric reference & revokes consent (privacy & retention control).
+ * Removes any legacy biometric template and revokes consent.
  */
 studentRouter.delete('/face/enroll', async (req: AuthRequest, res) => {
   const user = req.authUser!;

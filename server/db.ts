@@ -532,13 +532,17 @@ export async function closeDatabase(): Promise<void> {
 export async function getSystemSettings(): Promise<SystemSettings> {
   const rows = (await db.prepare('SELECT key, value FROM system_settings').all()) as Array<{ key: string; value: string }>;
   const map = new Map(rows.map((r) => [r.key, r.value]));
+  const configuredInstitutionName = map.get('institution_name')?.trim();
+  const institutionName = configuredInstitutionName && !/^BEC\b.*\bAttendance\b.*$/i.test(configuredInstitutionName)
+    ? configuredInstitutionName
+    : 'College Attendance System';
   return {
     min_attendance_percentage: Number(map.get('min_attendance_percentage') ?? 75),
     default_gps_radius_meters: Number(map.get('default_gps_radius_meters') ?? 80),
     qr_expiry_seconds: Number(map.get('qr_expiry_seconds') ?? 30),
     otp_expiry_seconds: Number(map.get('otp_expiry_seconds') ?? 30),
     academic_year: map.get('academic_year') ?? '2025-2026',
-    institution_name: map.get('institution_name') ?? 'BEC Attendance',
+    institution_name: institutionName,
     university_standard: map.get('university_standard') ?? 'BPUT Standard',
   };
 }

@@ -1,5 +1,5 @@
 -- ============================================================================
--- BEC Smart College Attendance Management System
+-- College Attendance System
 -- Migration 001: Normalized PostgreSQL Schema (16 Core Tables + Settings)
 -- Compatible with Supabase PostgreSQL 15+
 -- ============================================================================

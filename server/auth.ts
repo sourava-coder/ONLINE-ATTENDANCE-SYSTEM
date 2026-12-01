@@ -28,6 +28,20 @@ export function hashPassword(password: string): string {
   return `${salt}:${derived}`;
 }
 
+export function isValidIsoDate(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
+    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
+  );
+}
+
+export function formatStudentPasswordFromDob(dob: string): string {
+  const [year, month, day] = dob.split('-');
+  return `${day}-${month}-${year}`;
+}
+
 export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split(':');
   if (parts.length !== 2) return false;
@@ -115,7 +129,7 @@ export async function getAuthUserByProfileId(profileId: number) {
   if (profile.role === 'student') {
     const stu = await db
       .prepare(
-        `SELECT s.id, s.student_code, s.roll_number, s.reg_number, s.face_descriptor_json, s.face_consent_given,
+        `SELECT s.id, s.student_code, s.roll_number, s.reg_number,
                 d.name AS dept_name, d.code AS dept_code,
                 sem.name AS sem_name, sem.number AS sem_number,
                 sec.name AS sec_name, sec.year_label
@@ -131,8 +145,6 @@ export async function getAuthUserByProfileId(profileId: number) {
           student_code: string;
           roll_number: string;
           reg_number: string | null;
-          face_descriptor_json: string | null;
-          face_consent_given: number;
           dept_name: string;
           dept_code: string;
           sem_name: string;
@@ -153,8 +165,6 @@ export async function getAuthUserByProfileId(profileId: number) {
       base.semesterNumber = stu.sem_number;
       base.sectionName = stu.sec_name;
       base.yearLabel = stu.year_label;
-      base.faceEnrolled = Boolean(stu.face_descriptor_json);
-      base.faceConsentGiven = Boolean(stu.face_consent_given);
     }
   } else if (profile.role === 'faculty') {
     const fac = await db

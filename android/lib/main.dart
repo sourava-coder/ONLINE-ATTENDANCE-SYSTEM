@@ -16,7 +16,7 @@ class BecAttendanceApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'BEC Attendance',
+      title: 'College Attendance System',
       debugShowCheckedModeBanner: false,
       theme: buildBecTheme(),
       home: const SplashScreen(),

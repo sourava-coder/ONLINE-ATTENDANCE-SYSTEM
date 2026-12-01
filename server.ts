@@ -32,7 +32,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT || 3001);
   server.listen(port, '0.0.0.0', () => {
-    console.log('BEC Attendance Server running:');
+    console.log('College Attendance System Server running:');
     console.log(`  Local: http://localhost:${port}`);
     const networkAddresses = Object.values(os.networkInterfaces()).flatMap(
       (addresses) => addresses?.filter((address) => address.family === 'IPv4' && !address.internal) ?? [],

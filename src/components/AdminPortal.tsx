@@ -816,7 +816,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
     <div className="min-h-screen bg-[#EAF7FF] pb-12">
       <PortalHeader
         user={user}
-        institutionName={settings?.institution_name || 'BEC Attendance'}
+        institutionName={settings?.institution_name || 'College Attendance System'}
         onRefresh={loadAll}
         onHome={() => setSection('overview')}
         onLogout={onLogout}
@@ -1006,7 +1006,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
                   </div>
                   <div>
                     <label htmlFor="student-code" className="block text-xs font-bold text-[#12365A] mb-1">Student ID <span className="text-[#D62839]">*</span></label>
-                    <input id="student-code" required placeholder="e.g. BEC-25-CSE-006" value={stuForm.studentCode} onChange={(e) => setStuForm({ ...stuForm, studentCode: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-xs font-mono text-[#12365A]" />
+                    <input id="student-code" required placeholder="e.g. CAS-25-CSE-006" value={stuForm.studentCode} onChange={(e) => setStuForm({ ...stuForm, studentCode: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-[#DCEEFF] bg-[#F8FCFF] text-xs font-mono text-[#12365A]" />
                   </div>
                   <div>
                     <label htmlFor="student-roll" className="block text-xs font-bold text-[#12365A] mb-1">Roll number <span className="text-[#D62839]">*</span></label>
@@ -1920,7 +1920,7 @@ export function AdminPortal({ user, onLogout }: AdminPortalProps) {
                     onClick={() =>
                       downloadAuthenticatedCsv(
                         `/api/admin/reports?type=${reportType}&format=csv`,
-                        `BEC-${reportType}-report.csv`
+                        `College-${reportType}-report.csv`
                       )
                     }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#12C98B] hover:bg-[#0EB57C] text-white text-xs font-bold cursor-pointer"

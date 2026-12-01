@@ -61,17 +61,12 @@ automatically copy nahi hota.
 PostgreSQL schema ko SQL Editor mein migration files run karke banana hota hai. App
 production database ka schema khud se create ya migrate nahi karti.
 
-## 4. Student Face Check-in aur Browser Permissions
-QR attendance use karne ke liye student ko apni clear consent dene ke baad face descriptor
-enroll karna hota hai. Face detection aur embedding browser mein `public/face-models` se
-serve hone wali model files ke saath hoti hai; camera image upload nahi hoti. QR scan ke
-baad front camera blink prompt dikhata hai, phir server student ke enrolled descriptor
-ke saath embedding compare karta hai. Live-session popup mein alag se sirf campus location
-ya 4-digit PIN ka option hota hai.
-
-Blink prompt basic liveness interaction hai; yeh high-security anti-spoof protection
-nahi hai. High-risk deployment mein is local face matcher ko audited biometric provider
-ka replacement na samjhein.
+## 4. Student QR Check-in aur Browser Permissions
+QR attendance ke liye student pehle selfie photo capture karta hai, phir faculty ka live
+classroom QR scan karta hai. Photo browser mein temporary preview ke liye rehti hai; use
+upload ya face verification ke liye analyze nahi kiya jata. Attendance server QR signature,
+expiry, enrollment, aur duplicate check verify karta hai. Live-session popup mein alag se
+campus location ya 4-digit PIN ka option bhi hota hai.
 
 Mobile browsers mein camera aur location access ke liye HTTPS zaroori hai
 (`localhost` exception hai). Valid domain/certificate ke saath Vercel HTTPS deta hai.

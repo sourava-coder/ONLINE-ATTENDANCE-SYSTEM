@@ -112,11 +112,11 @@ export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-full bg-white text-[#0066D9] flex items-center justify-center font-extrabold text-sm shadow-sm">
-              BEC
+              CAS
             </div>
             <div>
               <h1 className="font-extrabold text-base sm:text-lg leading-tight tracking-tight">
-                BEC Attendance
+                College Attendance System
               </h1>
               <p className="text-[11px] text-white/85 font-medium">
                 Smart College Attendance Management System
@@ -128,7 +128,7 @@ export function LoginPortal({ onLoginSuccess, onRoleSelect }: LoginPortalProps) 
             <span>·</span>
             <span>80m Campus GPS Geofencing</span>
             <span>·</span>
-            <span>Dynamic 30s QR + Biometrics</span>
+            <span>Dynamic 30s QR + GPS + PIN</span>
           </div>
         </div>
       </header>
